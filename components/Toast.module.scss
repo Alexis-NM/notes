@@ -1,0 +1,58 @@
+@use "styles" as *;
+
+.region {
+  position: fixed;
+  inset: auto 0 calc(env(safe-area-inset-bottom) + #{$space-4});
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  padding-inline: $space-4;
+  pointer-events: none;
+}
+
+// Ink on paper inverted: the one moment the page talks back.
+.toast {
+  display: flex;
+  align-items: center;
+  gap: $space-4;
+  max-width: 32rem;
+  min-height: 2.75rem;
+  padding: $space-2 $space-2 $space-2 $space-4;
+  background: var(--fg);
+  border-radius: $radius;
+  box-shadow: var(--shadow);
+  color: var(--bg);
+  font-size: $text-sm;
+  pointer-events: auto;
+  animation: rise 200ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  &:not(:has(button)) {
+    padding-right: $space-4;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.action {
+  min-height: 2rem;
+  padding: 0 $space-3;
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: $radius;
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, currentColor 14%, transparent);
+    }
+  }
+
+  @include coarse;
+}

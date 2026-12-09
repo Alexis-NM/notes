@@ -1,0 +1,125 @@
+@use "sass:map";
+@use "tokens";
+
+// Mobile first: base styles target phones, `from` adds rules from a
+// breakpoint up.
+@mixin from($bp) {
+  @if not map.has-key(tokens.$breakpoints, $bp) {
+    @error "Unknown breakpoint `#{$bp}`, expected one of #{map.keys(tokens.$breakpoints)}.";
+  }
+
+  @media (min-width: map.get(tokens.$breakpoints, $bp)) {
+    @content;
+  }
+}
+
+// On a touch screen, a control is at least 44px: phones are a main device.
+@mixin coarse($square: false) {
+  @media (pointer: coarse) {
+    min-height: 2.75rem;
+
+    @if $square {
+      min-width: 2.75rem;
+    }
+  }
+}
+
+// Read by screen readers, not shown.
+@mixin visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// A button that looks like nothing until hovered: icons and small actions.
+@mixin quiet-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: tokens.$space-2;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0 tokens.$space-2;
+  background: none;
+  border: 0;
+  border-radius: tokens.$radius;
+  color: var(--muted);
+  font-size: tokens.$text-sm;
+  text-decoration: none;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--hover);
+      color: var(--fg);
+    }
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  svg {
+    font-size: 1.125rem;
+    flex: none;
+  }
+
+  @include coarse;
+}
+
+// A plain button with a 1px rule: the actions that are asked for.
+@mixin ruled-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: tokens.$space-2;
+  min-height: 2.25rem;
+  padding: 0 tokens.$space-4;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  border-radius: tokens.$radius;
+  color: var(--fg);
+  font-size: tokens.$text-sm;
+  font-weight: 500;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--hover);
+    }
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  @include coarse;
+}
+
+// The one filled button of a form.
+@mixin solid-button {
+  @include ruled-button;
+  background: var(--fg);
+  color: var(--bg);
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--fg);
+      opacity: 0.85;
+    }
+  }
+}
+
+// Floating paper: menus, dialogs, the link bubble.
+@mixin paper {
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: tokens.$radius;
+  box-shadow: var(--shadow);
+  color: var(--fg);
+}

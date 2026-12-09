@@ -1,0 +1,259 @@
+@use "styles" as *;
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: $space-1;
+  min-height: $bar-height;
+  padding: 0 $space-2 0 $space-4;
+}
+
+.brand {
+  flex: 1;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.icon {
+  @include quiet-button;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+
+  @media (pointer: coarse) {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+// The tree scrolls; the head and the foot stay.
+.tree {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: $space-2 $space-2 $space-4;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.25rem;
+  margin-top: $space-3;
+  padding-left: $space-2;
+
+  &:first-child {
+    margin-top: 0;
+  }
+}
+
+.groupLabel {
+  color: var(--muted);
+  font-size: $text-xs;
+  font-weight: 500;
+}
+
+.hint {
+  padding: $space-1 $space-2 $space-2;
+  color: var(--muted);
+  font-size: $text-sm;
+  line-height: 1.4;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// A row: the folder or the note, then its menu, shown on hover or focus.
+.row {
+  --indent: calc(var(--depth, 0) * 0.875rem);
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: $radius;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--hover);
+    }
+
+    .more {
+      opacity: 0;
+    }
+
+    &:hover .more,
+    &:focus-within .more,
+    .more[data-open] {
+      opacity: 1;
+    }
+  }
+}
+
+.folder,
+.note {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: $space-1;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 $space-1 0 calc(#{$space-2} + var(--indent));
+  background: none;
+  border: 0;
+  border-radius: $radius;
+  color: var(--fg);
+  font-size: $text-sm;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+
+  @include coarse;
+}
+
+.note {
+  // Under a folder's name, not under its chevron.
+  padding-left: calc(#{$space-2} + 1.125rem + #{$space-1} + var(--indent));
+
+  &[aria-current="page"] {
+    background: var(--hover);
+    font-weight: 600;
+  }
+}
+
+.chevron {
+  flex: none;
+  color: var(--muted);
+  font-size: 1.125rem;
+  transition: transform 160ms ease;
+
+  [aria-expanded="true"] > & {
+    transform: rotate(90deg);
+  }
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.untitled {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.count {
+  margin-left: auto;
+  padding-left: $space-2;
+  color: var(--muted);
+  font-size: $text-xs;
+  font-variant-numeric: tabular-nums;
+}
+
+.more {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  transition: opacity 120ms ease;
+
+  @media (pointer: coarse) {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  min-height: 2rem;
+  margin: 0.125rem 0 0.125rem calc(#{$space-1} + var(--indent));
+  padding: 0 $space-2;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: $radius;
+  font-size: $text-sm;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: $space-1;
+  padding: $space-2;
+  border-top: 1px solid var(--rule);
+}
+
+.trash {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: $space-2;
+  min-height: 2.25rem;
+  padding: 0 $space-2;
+  border-radius: $radius;
+  color: var(--fg);
+  font-size: $text-sm;
+  text-decoration: none;
+
+  svg {
+    color: var(--muted);
+    font-size: 1.125rem;
+  }
+
+  &[aria-current="page"] {
+    background: var(--hover);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--hover);
+    }
+  }
+
+  @include coarse;
+}
+
+.skeleton {
+  display: grid;
+  gap: $space-3;
+  padding: $space-4;
+
+  span {
+    height: 0.75rem;
+    background: var(--hover);
+    border-radius: $radius;
+
+    &:nth-child(2) {
+      width: 70%;
+    }
+
+    &:nth-child(3) {
+      width: 85%;
+    }
+
+    &:nth-child(4) {
+      width: 60%;
+    }
+  }
+}
+
+// The tree could not be read (TreeBoundary.tsx).
+.failed {
+  display: grid;
+  justify-items: start;
+  gap: $space-3;
+  padding: $space-4;
+  color: var(--muted);
+  font-size: $text-sm;
+
+  button {
+    @include ruled-button;
+    min-height: 2rem;
+    padding: 0 $space-3;
+
+    @include coarse;
+  }
+}

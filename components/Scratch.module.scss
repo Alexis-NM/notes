@@ -1,0 +1,66 @@
+@use "styles" as *;
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+// The one bar: the name on the left, the count and the menu on the right.
+// It fades while one types (components/useTypingFade.ts).
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-4;
+  min-height: calc(#{$bar-height} + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(#{$space-2}, env(safe-area-inset-right))
+    0 max(#{$space-4}, env(safe-area-inset-left));
+  background: var(--bg);
+  transition: opacity 400ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.brand {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+// The address in full on a computer: notes, of ondes.dev.
+.domain {
+  display: none;
+  color: var(--muted);
+  font-weight: 400;
+
+  @include from(md) {
+    display: inline;
+  }
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+}
+
+.main {
+  flex: 1;
+  padding: $space-6 max(#{$space-4}, env(safe-area-inset-right)) 0
+    max(#{$space-4}, env(safe-area-inset-left));
+
+  @include from(md) {
+    padding-top: 14vh;
+  }
+}
+
+.title {
+  @include visually-hidden;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .page[data-typing] .bar:not(:hover, :focus-within) {
+    opacity: 0;
+  }
+}

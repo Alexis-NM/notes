@@ -1,0 +1,199 @@
+@use "index" as *;
+
+// Colors: those of ondes.dev (DESIGN.md of ../ondes), its white paper and
+// black ink, its electric blue for what points (links, focus, caret) and its
+// highlighter for the selection; at night, the same workshop with the
+// lights off. --muted is the pencil grey of what is secondary: 5.3:1 on
+// white, 5.4:1 on graphite.
+
+@mixin day {
+  --bg: #fff;
+  --fg: #0a0a0a;
+  --muted: #6b6b6b;
+  --accent: #201aff;
+  --highlight: #e8ff00;
+  --highlight-ink: #0a0a0a;
+  --rule: rgb(10 10 10 / 0.14);
+  --hover: rgb(10 10 10 / 0.05);
+  --scrim: rgb(10 10 10 / 0.28);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.1);
+  color-scheme: light;
+}
+
+@mixin night {
+  --bg: #161616;
+  --fg: #ebebeb;
+  --muted: #8c8c8c;
+  --accent: #807cff;
+  --highlight: #e8ff00;
+  --highlight-ink: #0a0a0a;
+  --rule: rgb(235 235 235 / 0.16);
+  --hover: rgb(235 235 235 / 0.07);
+  --scrim: rgb(0 0 0 / 0.55);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}
+
+// The choice made in the settings (`data-theme`, set before the first paint
+// by the script of app/layout.tsx), else the system's.
+:root {
+  @include day;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    @include night;
+  }
+}
+
+:root[data-theme="dark"] {
+  @include night;
+}
+
+// The sans of the interface and of the note: the system's own, as Notion's
+// default. San Francisco on Apple devices, Segoe UI on Windows, Roboto on
+// Android: nothing to load.
+:root {
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+  Helvetica, "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji",
+  "Segoe UI Symbol";
+}
+
+// The note's text: its face, size, leading and measure (settings `data-font`
+// and `data-size`). Smaller on phones. The measure is in em for the
+// proportional faces, whose digits (ch) are much wider than their letters:
+// 32em make about 68 letters a line; in ch for the mono, where it is exact.
+:root {
+  --note-font: var(--font-sans), system-ui, sans-serif;
+  --note-leading: 1.65;
+  --note-measure: 32em;
+  --note-size: 1.0625rem;
+
+  @include from(md) {
+    --note-size: 1.125rem;
+  }
+
+  &[data-size="s"] {
+    --note-size: 0.9375rem;
+
+    @include from(md) {
+      --note-size: 1rem;
+    }
+  }
+
+  &[data-size="l"] {
+    --note-size: 1.1875rem;
+
+    @include from(md) {
+      --note-size: 1.25rem;
+    }
+  }
+
+  &[data-font="serif"] {
+    --note-font: var(--font-serif), Georgia, serif;
+    --note-leading: 1.7;
+  }
+
+  &[data-font="mono"] {
+    --note-font: var(--font-mono), ui-monospace, monospace;
+    --note-leading: 1.6;
+    --note-measure: 72ch;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+}
+
+html {
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: $text-base;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  // No double-tap zoom while writing.
+  touch-action: manipulation;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+input,
+button,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+// iOS draws text fields its own way, with a background of its own.
+input:not([type="checkbox"], [type="radio"]),
+textarea {
+  appearance: none;
+}
+
+::selection {
+  background: var(--highlight);
+  color: var(--highlight-ink);
+}
+
+// Turning the day and night knob dims the page in one cross-fade. The knob
+// itself is left out of it (components/DayNight.module.scss): only its live
+// self shows, turning.
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.5s;
+  animation-timing-function: ease-in-out;
+}
+
+::view-transition-old(day-night) {
+  display: none;
+}
+
+::view-transition-new(day-night) {
+  animation: none;
+}
+
+// A ring for the keyboard only, from a Tab to the next click or tap
+// (`data-keyboard` on <html>, see components/KeyboardFocus.tsx).
+:focus {
+  outline: none;
+}
+
+:where([data-keyboard]) :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion wins over every component's animation. */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion wins over every component's transition. */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: an endless animation at that speed would flicker. */
+    animation-iteration-count: 1 !important;
+  }
+}

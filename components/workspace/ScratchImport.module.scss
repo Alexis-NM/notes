@@ -1,0 +1,34 @@
+@use "styles" as *;
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-2 $space-4;
+  padding: $space-2 $space-4;
+  border-bottom: 1px solid var(--rule);
+  font-size: $text-sm;
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: $space-2;
+}
+
+.take {
+  @include solid-button;
+  min-height: 2rem;
+  padding: 0 $space-3;
+
+  @include coarse;
+}
+
+.later {
+  @include quiet-button;
+}

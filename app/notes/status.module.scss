@@ -1,0 +1,34 @@
+@use "styles" as *;
+
+.page {
+  display: grid;
+  align-content: center;
+  gap: $space-3;
+  min-height: 60dvh;
+  padding: $space-8 $space-4;
+  text-align: center;
+}
+
+.title {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.text {
+  color: var(--muted);
+  font-size: $text-sm;
+
+  a {
+    color: var(--accent);
+    text-underline-offset: 0.2em;
+  }
+}
+
+.retry {
+  @include ruled-button;
+  min-height: 2rem;
+  margin-left: $space-2;
+  padding: 0 $space-3;
+
+  @include coarse;
+}

@@ -1,0 +1,31 @@
+# The local database, for development: Postgres, and in front of it a proxy
+# that speaks Neon's protocol (HTTP and WebSocket on port 4444), so that the
+# Neon driver reaches it as it reaches Neon (see lib/neon.ts).
+#   docker compose up -d && bun run migrate
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: notes
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d notes"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  neon-proxy:
+    image: ghcr.io/timowilhelm/local-neon-http-proxy:main
+    environment:
+      PG_CONNECTION_STRING: postgres://postgres:postgres@postgres:5432/notes
+    ports:
+      - "4444:4444"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres:

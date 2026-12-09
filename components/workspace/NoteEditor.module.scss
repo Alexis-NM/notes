@@ -1,0 +1,103 @@
+@use "styles" as *;
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.main {
+  flex: 1;
+  padding: $space-6 max(#{$space-4}, env(safe-area-inset-right)) 0
+    max(#{$space-4}, env(safe-area-inset-left));
+
+  @include from(md) {
+    padding-top: 10vh;
+  }
+}
+
+.status {
+  color: var(--muted);
+  font-size: $text-sm;
+  white-space: nowrap;
+
+  &:empty {
+    display: none;
+  }
+
+  // The words of "Hors ligne · gardé sur cet appareil" that a phone has no
+  // room for.
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  @include from(md) {
+    max-width: none;
+  }
+}
+
+// A conflict, or the trash: a line above the note, with its choices. As
+// wide as the note's column, measured in the note's face and size; its own
+// text in the interface's.
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-2 $space-4;
+  width: calc(100% - 2 * #{$space-4});
+  max-width: var(--note-measure);
+  margin: $space-4 auto 0;
+  padding: $space-3 $space-4;
+  border: 1px solid var(--fg);
+  border-radius: $radius;
+  font-family: var(--note-font);
+  font-size: var(--note-size);
+
+  > * {
+    font-family: var(--font-sans), system-ui, sans-serif;
+    font-size: $text-sm;
+  }
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+}
+
+.choice {
+  @include ruled-button;
+  min-height: 2rem;
+  padding: 0 $space-3;
+
+  @include coarse;
+}
+
+.skeleton {
+  display: grid;
+  gap: $space-4;
+  max-width: var(--note-measure);
+  margin-inline: auto;
+  font-family: var(--note-font);
+  font-size: var(--note-size);
+
+  span {
+    height: 1rem;
+    background: var(--hover);
+    border-radius: $radius;
+
+    &:first-child {
+      width: 45%;
+      height: 1.75rem;
+    }
+
+    &:nth-child(2) {
+      width: 90%;
+    }
+
+    &:nth-child(3) {
+      width: 70%;
+    }
+  }
+}

@@ -1,0 +1,92 @@
+@use "styles" as *;
+
+.page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: max(#{$space-6}, env(safe-area-inset-top)) $space-4
+    max(#{$space-6}, env(safe-area-inset-bottom));
+}
+
+.panel {
+  display: grid;
+  gap: $space-6;
+  width: min(100%, 20rem);
+}
+
+.title {
+  font-size: 1.5rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+
+  span {
+    color: var(--muted);
+    font-weight: 400;
+  }
+}
+
+.lead {
+  margin-top: -$space-4;
+  color: var(--muted);
+  font-size: $text-sm;
+}
+
+.form {
+  display: grid;
+  gap: $space-2;
+}
+
+.label {
+  font-size: $text-sm;
+  font-weight: 500;
+}
+
+.input {
+  min-height: 2.75rem;
+  padding: 0 $space-3;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: $radius;
+  font-size: $text-base;
+
+  &:focus {
+    border-color: var(--accent);
+  }
+
+  &[aria-invalid="true"] {
+    border-color: var(--fg);
+  }
+}
+
+.error {
+  font-size: $text-sm;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: $text-xs;
+  line-height: 1.4;
+}
+
+// A little air between the password and the code.
+.input + .label {
+  margin-top: $space-2;
+}
+
+.button {
+  @include solid-button;
+  min-height: 2.75rem;
+  margin-top: $space-2;
+}
+
+.back {
+  color: var(--muted);
+  font-size: $text-sm;
+  text-underline-offset: 0.2em;
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--fg);
+    }
+  }
+}
