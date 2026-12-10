@@ -128,6 +128,11 @@ en aucun cas. Ce qui les protège :
   l'adresse.
 - **Journaux** : aucune note ni argument d'action n'y entre ; une erreur de base
   n'y laisse que son code.
+- **Dépendances** : peu nombreuses, versions figées, scripts d'installation
+  bloqués par Bun, sauf ceux de `trustedDependencies`. Les alertes Dependabot
+  couvrent tous les paquets : GitHub lit `package.json` mais pas `bun.lock`,
+  alors à chaque envoi sur `main`, `.github/workflows/dependencies.yml` lui en
+  transmet la liste complète (`scripts/submit-dependencies.ts`).
 
 À faire une fois en ligne :
 
@@ -135,6 +140,8 @@ en aucun cas. Ce qui les protège :
   ces comptes détiennent la clé et la base. C'est la porte qui reste.
 - **Garder `NOTES_KEY`** dans le gestionnaire de mots de passe, avec le mot de
   passe et le secret TOTP.
+- **Alertes Dependabot** : les activer dans les réglages du dépôt, et leur
+  envoi par mail dans les notifications du compte GitHub.
 - **Pare-feu Vercel** (facultatif, selon l'offre) : une règle de limite de
   débit sur `POST /login`, pour qu'une rafale d'essais n'atteigne même pas la
   base.
