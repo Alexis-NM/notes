@@ -19,16 +19,22 @@ import { schema } from "@/lib/markdown/schema";
 import { serializeMarkdown } from "@/lib/markdown/serializer";
 import styles from "./Editor.module.scss";
 import { EmojiPicker } from "./EmojiPicker";
+import { FormatBar } from "./FormatBar";
 import { IconPicker } from "./IconPicker";
 import { LinkBubble, type LinkInfo, linkInfo, sameLink } from "./LinkBubble";
+import { SlashMenu } from "./SlashMenu";
 import {
   documentOf,
-  type EmojiQuery,
   emojiQuery,
+  type Formatting,
+  formattingOf,
   nodeViews,
   plugins,
   REMOTE,
-  sameEmojiQuery,
+  type Suggestion,
+  sameFormatting,
+  sameSuggestion,
+  slashQuery,
   type TitleIcon,
   titleIconOf,
 } from "./setup";
@@ -90,9 +96,16 @@ export function Editor({
   const [link, setLink] = useState<LinkInfo | null>(null);
   const [editingLink, setEditingLink] = useState(false);
   const [focused, setFocused] = useState(false);
-  // The ":word" before the cursor, and what the keys do while its list shows.
-  const [emoji, setEmoji] = useState<EmojiQuery | null>(null);
-  const emojiKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null);
+  // The ":word" or "/word" before the cursor, and what the keys do while
+  // its list shows.
+  const [emoji, setEmoji] = useState<Suggestion | null>(null);
+  const [slash, setSlash] = useState<Suggestion | null>(null);
+  const suggestionKeys = useRef<((event: KeyboardEvent) => boolean) | null>(
+    null,
+  );
+  // The text selected, for the bar over it, shown once the mouse lets go.
+  const [formatting, setFormatting] = useState<Formatting | null>(null);
+  const [pressing, setPressing] = useState(false);
   // The note's first line as a place for an icon, and the sheet choosing
   // it: where it opens, and whether the text had the focus then.
   const [title, setTitle] = useState<TitleIcon | null>(null);
@@ -152,7 +165,15 @@ export function Editor({
           setLink((current) => (sameLink(current, next) ? current : next));
           const typed = emojiQuery(instance.state);
           setEmoji((current) =>
-            sameEmojiQuery(current, typed) ? current : typed,
+            sameSuggestion(current, typed) ? current : typed,
+          );
+          const block = slashQuery(instance.state);
+          setSlash((current) =>
+            sameSuggestion(current, block) ? current : block,
+          );
+          const selected = formattingOf(instance.state);
+          setFormatting((current) =>
+            sameFormatting(current, selected) ? current : selected,
           );
           if (tr.docChanged) {
             const first = titleIconOf(instance.state.doc);
@@ -181,10 +202,12 @@ export function Editor({
             setFocused(true);
             return false;
           },
-          // A click on the note's icon changes it, as in Notion: the
-          // press leaves the cursor where it is, the click opens the sheet
+          // A click on the note's icon changes it: the press leaves the cursor where it is, the click opens the sheet
           // (opened on the press, the release would close it at once).
           mousedown: (current, event) => {
+            if (event.button === 0) {
+              setPressing(true);
+            }
             if (!(iconAt(event.target) && current.editable)) {
               return false;
             }
@@ -207,7 +230,8 @@ export function Editor({
           EditorState.create({
             doc: documentOf(initial()),
             plugins: plugins({
-              onEmojiKey: (event) => emojiKeys.current?.(event) ?? false,
+              onSuggestionKey: (event) =>
+                suggestionKeys.current?.(event) ?? false,
               onLink: () => setEditingLink(true),
               placeholder,
             }),
@@ -243,8 +267,17 @@ export function Editor({
       setFocused(false);
       setLink(null);
       setEmoji(null);
+      setSlash(null);
+      setFormatting(null);
       setChoosing(null);
     };
+  }, []);
+
+  // The selection is made once the mouse lets go: then its bar shows.
+  useEffect(() => {
+    const release = () => setPressing(false);
+    window.addEventListener("mouseup", release);
+    return () => window.removeEventListener("mouseup", release);
   }, []);
 
   useEffect(() => {
@@ -315,8 +348,8 @@ export function Editor({
 
   return (
     <div className={[styles.editor, className].filter(Boolean).join(" ")}>
-      {/* Above the first line, under the mouse: as in Notion. On a touch
-          screen, the note's menu offers it. */}
+      {/* Above the first line, under the mouse. On a touch screen, the
+          note's menu offers it. */}
       {editable && title && !title.icon && (
         <button
           aria-expanded={choosing !== null}
@@ -335,7 +368,7 @@ export function Editor({
         </button>
       )}
       <div ref={mount} />
-      {(editingLink || (focused && link)) && (
+      {(editingLink || (focused && link && !formatting)) && (
         <LinkBubble
           editing={editingLink}
           getView={() => view.current}
@@ -352,8 +385,23 @@ export function Editor({
         <EmojiPicker
           getView={() => view.current}
           key={emoji.from}
-          keys={emojiKeys}
+          keys={suggestionKeys}
           query={emoji}
+        />
+      )}
+      {focused && slash && editable && (
+        <SlashMenu
+          getView={() => view.current}
+          key={slash.from}
+          keys={suggestionKeys}
+          query={slash}
+        />
+      )}
+      {focused && formatting && editable && !editingLink && !pressing && (
+        <FormatBar
+          formatting={formatting}
+          getView={() => view.current}
+          onLink={() => setEditingLink(true)}
         />
       )}
       {choosing && (

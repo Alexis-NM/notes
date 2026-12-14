@@ -22,6 +22,7 @@ import { keymap } from "prosemirror-keymap";
 import {
   type MarkType,
   type Node,
+  type NodeType,
   type ResolvedPos,
   Slice,
 } from "prosemirror-model";
@@ -33,10 +34,11 @@ import {
 } from "prosemirror-schema-list";
 import {
   type Command,
-  type EditorState,
+  EditorState,
   Plugin,
   PluginKey,
   TextSelection,
+  type Transaction,
 } from "prosemirror-state";
 import {
   addRowAfter,
@@ -44,7 +46,7 @@ import {
   isInTable,
   tableEditing,
 } from "prosemirror-tables";
-import { findWrapping } from "prosemirror-transform";
+import { canJoin, findWrapping } from "prosemirror-transform";
 import {
   Decoration,
   DecorationSet,
@@ -52,6 +54,7 @@ import {
   type NodeView,
   type ViewMutationRecord,
 } from "prosemirror-view";
+import { type BlockKind, slashQueryAt } from "@/lib/blocks";
 import { emojiQueryAt } from "@/lib/emoji";
 import { looksLikeMarkdown, parseMarkdown } from "@/lib/markdown/parser";
 import { isSafeHref, isSafeSrc, schema } from "@/lib/markdown/schema";
@@ -137,7 +140,41 @@ const taskRule = new InputRule(
       return null;
     }
     tr.wrap(range, wrapping);
-    return tr.setNodeMarkup(range.start + 1, undefined, { checked });
+    tr.setNodeMarkup(range.start + 1, undefined, { checked });
+    // Into the list just above, as "- " does: one list, not one a line.
+    if (
+      tr.doc.resolve(range.start).nodeBefore?.type === nodes.bullet_list &&
+      canJoin(tr.doc, range.start)
+    ) {
+      tr.join(range.start);
+    }
+    return tr;
+  },
+);
+
+/**
+ * `# ` to `###### ` at the start of a line: a heading. In a list, the line
+ * leaves it first, as a list item opens with a paragraph.
+ */
+const headingRule = new InputRule(
+  /^(#{1,6})\s$/,
+  (state, match, start, end) => {
+    const tr = state.tr.delete(start, end);
+    const at = liftOutOfLists(tr, start);
+    if (at === null) {
+      return null;
+    }
+    const $at = tr.doc.resolve(at);
+    if (
+      !$at
+        .node(-1)
+        .canReplaceWith($at.index(-1), $at.indexAfter(-1), nodes.heading)
+    ) {
+      return null;
+    }
+    return tr.setBlockType(at, at, nodes.heading, {
+      level: match[1].length,
+    });
   },
 );
 
@@ -174,9 +211,7 @@ const markdownShortcuts = inputRules({
     ),
     wrappingInputRule(/^\s*([-+*])\s$/, nodes.bullet_list),
     taskRule,
-    textblockTypeInputRule(/^(#{1,6})\s$/, nodes.heading, (match) => ({
-      level: match[1].length,
-    })),
+    headingRule,
     textblockTypeInputRule(/^```([\w+#-]*)\s$/, nodes.code_block, (match) => ({
       params: match[1],
     })),
@@ -208,6 +243,50 @@ const markdownShortcuts = inputRules({
       ({ href }) => (isSafeHref(href) ? { href } : null),
     ),
   ],
+});
+
+/**
+ * A delimiter typed over a selection marks it, as it would around the
+ * words in Markdown, rather than replacing it: `*` or `_` italic, a second
+ * one bold, a third both; `~` struck; `` ` `` code. Pasted text gets its
+ * Markdown this way, without retyping it.
+ */
+const markSelection = new Plugin({
+  props: {
+    handleTextInput(view, from, to, text) {
+      const { state } = view;
+      const { $from, $to, empty } = state.selection;
+      if (
+        empty ||
+        !$from.sameParent($to) ||
+        !$from.parent.isTextblock ||
+        $from.parent.type.spec.code
+      ) {
+        return false;
+      }
+      const has = (type: MarkType) => state.doc.rangeHasMark(from, to, type);
+      const tr = state.tr;
+      if (text === "*" || text === "_") {
+        if (has(marks.em) && !has(marks.strong)) {
+          tr.removeMark(from, to, marks.em).addMark(
+            from,
+            to,
+            marks.strong.create(),
+          );
+        } else if (!has(marks.em)) {
+          tr.addMark(from, to, marks.em.create());
+        }
+      } else if (text === "~") {
+        tr.addMark(from, to, marks.strike.create());
+      } else if (text === "`") {
+        tr.addMark(from, to, marks.code.create());
+      } else {
+        return false;
+      }
+      view.dispatch(tr);
+      return true;
+    },
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -469,9 +548,30 @@ function pastedSlice(markdown: string): Slice {
 }
 
 /**
+ * Whether the HTML of a paste is one block of preformatted text, as a code
+ * editor copies its lines (or a page its code): read in a document that
+ * runs and loads nothing.
+ */
+function isPreformatted(html: string): boolean {
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  const blocks = [...body.children];
+  const block = blocks[0];
+  return (
+    blocks.length === 1 &&
+    body.textContent?.trim() === block.textContent?.trim() &&
+    (block.tagName === "PRE" ||
+      /white-space:\s*pre/i.test(block.getAttribute("style") ?? ""))
+  );
+}
+
+/**
  * A web address pasted over a selection links it, and alone comes in as a
- * link. From VS Code, Markdown is read as Markdown and other code becomes a
- * block of code, rather than lines of styled text.
+ * link. From another app, which puts both HTML and plain text on the
+ * clipboard, a block of preformatted text (code) comes in as a block of
+ * code, its lines kept; and plain text written in Markdown, the note's own
+ * language, is read as Markdown rather than through the HTML that renders
+ * it, often in part (task boxes, for one). What this editor copied keeps its
+ * own reading.
  */
 function pasteSpecially(view: EditorView, event: ClipboardEvent): boolean {
   const data = event.clipboardData;
@@ -496,28 +596,23 @@ function pasteSpecially(view: EditorView, event: ClipboardEvent): boolean {
     );
     return true;
   }
-  const vscode = data.getData("vscode-editor-data");
-  if (vscode && text) {
-    let mode = "";
-    try {
-      mode = String(JSON.parse(vscode).mode ?? "");
-    } catch {
-      // Not VS Code's JSON after all: pasted as usual.
-    }
-    if (mode === "markdown") {
-      view.dispatch(
-        state.tr.replaceSelection(pastedSlice(text)).scrollIntoView(),
-      );
-      return true;
-    }
-    if (text.includes("\n")) {
-      const code = nodes.code_block.create(
-        { params: mode === "plaintext" ? "" : mode },
-        schema.text(text.replace(/\r\n?/g, "\n")),
-      );
-      view.dispatch(state.tr.replaceSelectionWith(code).scrollIntoView());
-      return true;
-    }
+  const html = data.getData("text/html");
+  if (!(html && text.trim()) || html.includes("data-pm-slice")) {
+    return false;
+  }
+  if (text.includes("\n") && isPreformatted(html)) {
+    const code = nodes.code_block.create(
+      null,
+      schema.text(text.replace(/\r\n?/g, "\n")),
+    );
+    view.dispatch(state.tr.replaceSelectionWith(code).scrollIntoView());
+    return true;
+  }
+  if (looksLikeMarkdown(text)) {
+    view.dispatch(
+      state.tr.replaceSelection(pastedSlice(text)).scrollIntoView(),
+    );
+    return true;
   }
   return false;
 }
@@ -575,6 +670,8 @@ const clipboardAndClicks = new Plugin({
 // ---------------------------------------------------------------------------
 // Task boxes, placeholder, the paragraph at the end
 
+const SVG = "http://www.w3.org/2000/svg";
+
 /** A list item; a task one shows a box that checks it. */
 class ListItemView implements NodeView {
   dom: HTMLLIElement;
@@ -611,7 +708,17 @@ class ListItemView implements NodeView {
         box.click();
       }
     });
-    holder.append(box);
+    // Done: a stroke of blue felt across the box, as ondes.dev ticks the
+    // steps of its workbench.
+    const tick = document.createElementNS(SVG, "svg");
+    tick.setAttribute("aria-hidden", "true");
+    tick.setAttribute("class", "task-tick");
+    tick.setAttribute("viewBox", "0 0 24 24");
+    const stroke = document.createElementNS(SVG, "path");
+    stroke.setAttribute("d", "M4 13 L10 19 L22 3");
+    stroke.setAttribute("pathLength", "1");
+    tick.append(stroke);
+    holder.append(box, tick);
     this.contentDOM = document.createElement("div");
     this.contentDOM.className = "task-text";
     this.dom.append(holder, this.contentDOM);
@@ -634,6 +741,11 @@ class ListItemView implements NodeView {
         checked: this.box.checked,
       }),
     );
+    // Ticked by hand: the stroke is drawn (Editor.module.scss).
+    if (this.box.checked) {
+      this.dom.dataset.ticking = "";
+      setTimeout(() => delete this.dom.dataset.ticking, 600);
+    }
   }
 
   update(node: Node) {
@@ -777,10 +889,10 @@ export function titleIconOf(doc: Node): TitleIcon | null {
 }
 
 /**
- * An emoji opening the note's first line shows above it and larger, as a
- * page's icon in Notion (the sidebar shows it beside the name); a click on
- * it changes it (Editor.tsx). It stays text: the Markdown, the cursor and
- * undo see nothing else.
+ * An emoji opening the note's first line is the note's icon: the sidebar
+ * shows it beside the name; here it stays where it is, beside the title,
+ * and a click on it changes it (Editor.tsx). It stays text: the Markdown,
+ * the cursor and undo see nothing else.
  */
 const titleIcon = new Plugin({
   props: {
@@ -788,7 +900,9 @@ const titleIcon = new Plugin({
       const title = titleIconOf(state.doc);
       return title?.icon
         ? DecorationSet.create(state.doc, [
-            Decoration.inline(title.from, title.to, { class: "note-icon" }),
+            Decoration.inline(title.from, title.from + title.icon.length, {
+              class: "note-icon",
+            }),
           ])
         : null;
     },
@@ -796,25 +910,25 @@ const titleIcon = new Plugin({
 });
 
 // ---------------------------------------------------------------------------
-// Emojis after ":"
+// Lists that answer what is typed: emojis after ":", blocks after "/"
 
-/** The ":word" being typed before the cursor, which the list of emojis answers. */
-export interface EmojiQuery {
-  /** The colon's position. */
+/** The word typed after a colon or a slash, which a list answers. */
+export interface Suggestion {
+  /** The position of the colon or the slash. */
   from: number;
   query: string;
   to: number;
 }
 
-/** The colon whose list was closed with Escape, if any. */
-const emojiClosed = new PluginKey<number | null>("emojiClosed");
+/** The colon or slash whose list was closed with Escape, if any. */
+const suggestionClosed = new PluginKey<number | null>("suggestionClosed");
 
-const closedEmoji = new Plugin<number | null>({
-  key: emojiClosed,
+const closedSuggestion = new Plugin<number | null>({
+  key: suggestionClosed,
   state: {
     init: () => null,
     apply(tr, closed) {
-      const meta: number | null | undefined = tr.getMeta(emojiClosed);
+      const meta: number | null | undefined = tr.getMeta(suggestionClosed);
       if (meta !== undefined) {
         return meta;
       }
@@ -827,8 +941,8 @@ const closedEmoji = new Plugin<number | null>({
   },
 });
 
-/** The ":word" before the cursor, outside code, unless its list was closed. */
-export function emojiQuery(state: EditorState): EmojiQuery | null {
+/** The line up to the cursor, outside code: where a list may answer. */
+function lineBefore(state: EditorState): string | null {
   const { $from, empty } = state.selection;
   if (
     !(empty && $from.parent.isTextblock) ||
@@ -837,34 +951,287 @@ export function emojiQuery(state: EditorState): EmojiQuery | null {
   ) {
     return null;
   }
-  const before = $from.parent.textBetween(
+  return $from.parent.textBetween(
     Math.max(0, $from.parentOffset - 40),
     $from.parentOffset,
     undefined,
     "\ufffc",
   );
-  const typed = emojiQueryAt(before);
-  if (!typed) {
-    return null;
-  }
-  const from = $from.pos - typed.length;
-  if (emojiClosed.getState(state) === from) {
-    return null;
-  }
-  return { from, query: typed.slice(1), to: $from.pos };
 }
 
-/** Closes the list of the colon at `from` (Escape), until another colon. */
-export const closeEmoji = (state: EditorState, from: number) =>
-  state.tr.setMeta(emojiClosed, from);
+/** A suggestion from the cursor back over `length`, unless closed there. */
+function suggestion(
+  state: EditorState,
+  length: number,
+  query: string,
+): Suggestion | null {
+  const to = state.selection.from;
+  const from = to - length;
+  return suggestionClosed.getState(state) === from ? null : { from, query, to };
+}
 
-export const sameEmojiQuery = (a: EmojiQuery | null, b: EmojiQuery | null) =>
+/** The ":word" before the cursor, which the list of emojis answers. */
+export function emojiQuery(state: EditorState): Suggestion | null {
+  const line = lineBefore(state);
+  const typed = line === null ? null : emojiQueryAt(line);
+  return typed ? suggestion(state, typed.length, typed.slice(1)) : null;
+}
+
+/** The "/word" before the cursor, which the list of blocks answers. */
+export function slashQuery(state: EditorState): Suggestion | null {
+  if (state.selection.$from.parent.type.spec.tableRole) {
+    return null;
+  }
+  const line = lineBefore(state);
+  const typed = line === null ? null : slashQueryAt(line);
+  return typed === null ? null : suggestion(state, typed.length + 1, typed);
+}
+
+/** Closes the list of the colon or slash at `from` (Escape), until another. */
+export const closeSuggestion = (state: EditorState, from: number) =>
+  state.tr.setMeta(suggestionClosed, from);
+
+export const sameSuggestion = (a: Suggestion | null, b: Suggestion | null) =>
   a === b ||
   (a !== null &&
     b !== null &&
     a.from === b.from &&
     a.to === b.to &&
     a.query === b.query);
+
+/**
+ * The line at `pos` taken out of the lists around it, when it opens a list
+ * item (an item opens with a paragraph, not a heading or code); where it is
+ * then, or null if it cannot leave.
+ */
+function liftOutOfLists(tr: Transaction, pos: number): number | null {
+  const steps = tr.steps.length;
+  const at = () => tr.mapping.slice(steps).map(pos);
+  for (let depth = 0; depth < 8; depth++) {
+    const $at = tr.doc.resolve(at());
+    if (
+      !(
+        $at.depth >= 2 &&
+        $at.node(-1).type === nodes.list_item &&
+        $at.index(-1) === 0
+      )
+    ) {
+      return at();
+    }
+    const inner = EditorState.create({
+      doc: tr.doc,
+      selection: TextSelection.create(tr.doc, $at.pos),
+    });
+    const lifted = liftListItem(nodes.list_item)(inner, (lift) => {
+      for (const step of lift.steps) {
+        tr.step(step);
+      }
+    });
+    if (!lifted) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** The line at `pos` made a paragraph, then a list of `type`, joined above. */
+function intoList(
+  tr: Transaction,
+  pos: number,
+  type: NodeType,
+  checked: boolean | null,
+): boolean {
+  const $at = tr.doc.resolve(pos);
+  const itemDepth = $at.depth - 1;
+  // Already in a list: its type, and the item's box, change.
+  if (
+    itemDepth >= 1 &&
+    $at.node(itemDepth).type === nodes.list_item &&
+    $at.index(itemDepth) === 0
+  ) {
+    const list = $at.node(itemDepth - 1);
+    if (list.type !== type) {
+      tr.setNodeMarkup($at.before(itemDepth - 1), type, {
+        tight: list.attrs.tight,
+      });
+    }
+    tr.setNodeMarkup($at.before(itemDepth), undefined, { checked });
+    return true;
+  }
+  if ($at.parent.type !== nodes.paragraph) {
+    tr.setBlockType(pos, pos, nodes.paragraph);
+  }
+  const range = tr.doc.resolve(pos).blockRange();
+  const wrapping = range && findWrapping(range, type);
+  if (!(range && wrapping)) {
+    return false;
+  }
+  tr.wrap(range, wrapping);
+  tr.setNodeMarkup(range.start + 1, undefined, { checked });
+  if (
+    tr.doc.resolve(range.start).nodeBefore?.type === type &&
+    canJoin(tr.doc, range.start)
+  ) {
+    tr.join(range.start);
+  }
+  return true;
+}
+
+/**
+ * Puts a block in place of the line at `pos`, empty, or after it, and the
+ * cursor in what follows it: a rule, a table.
+ */
+function putBlock(tr: Transaction, pos: number, block: Node, inside: number) {
+  const $at = tr.doc.resolve(pos);
+  const empty = $at.parent.content.size === 0;
+  const at = empty ? $at.before() : $at.after();
+  const after = nodes.paragraph.create();
+  tr.replaceWith(at, empty ? $at.after() : at, [block, after]);
+  tr.setSelection(
+    TextSelection.create(
+      tr.doc,
+      inside >= 0 ? at + inside : at + block.nodeSize + 1,
+    ),
+  );
+}
+
+/**
+ * The block chosen after "/": the "/word" goes, and the line becomes the
+ * block (or, for a rule or a table, gets it after it). Null when the line
+ * cannot.
+ */
+export function chooseBlock(
+  state: EditorState,
+  kind: BlockKind,
+  from: number,
+  to: number,
+): Transaction | null {
+  const tr = state.tr.delete(from, to);
+  if (!tr.doc.resolve(from).parent.isTextblock) {
+    return null;
+  }
+  const heading = { h1: 1, h2: 2, h3: 3 }[kind as "h1" | "h2" | "h3"];
+  switch (kind) {
+    case "paragraph":
+    case "h1":
+    case "h2":
+    case "h3":
+    case "code": {
+      const at = liftOutOfLists(tr, from);
+      if (at === null) {
+        return null;
+      }
+      const type =
+        kind === "paragraph"
+          ? nodes.paragraph
+          : kind === "code"
+            ? nodes.code_block
+            : nodes.heading;
+      tr.setBlockType(at, at, type, heading ? { level: heading } : {});
+      break;
+    }
+    case "bullet":
+      if (!intoList(tr, from, nodes.bullet_list, null)) {
+        return null;
+      }
+      break;
+    case "ordered":
+      if (!intoList(tr, from, nodes.ordered_list, null)) {
+        return null;
+      }
+      break;
+    case "task":
+      if (!intoList(tr, from, nodes.bullet_list, false)) {
+        return null;
+      }
+      break;
+    case "quote": {
+      const range = tr.doc.resolve(from).blockRange();
+      const wrapping = range && findWrapping(range, nodes.blockquote);
+      if (!(range && wrapping)) {
+        return null;
+      }
+      tr.wrap(range, wrapping);
+      break;
+    }
+    case "rule":
+      putBlock(tr, from, nodes.horizontal_rule.create(), -1);
+      break;
+    case "table": {
+      const row = (cell: NodeType) =>
+        nodes.table_row.create(null, [
+          cell.createAndFill() as Node,
+          cell.createAndFill() as Node,
+        ]);
+      // In the first cell of its header: table, row, cell, text.
+      putBlock(
+        tr,
+        from,
+        nodes.table.create(null, [
+          row(nodes.table_header),
+          row(nodes.table_cell),
+        ]),
+        3,
+      );
+      break;
+    }
+  }
+  return tr.scrollIntoView();
+}
+
+// ---------------------------------------------------------------------------
+// The selection's marks, for the bar above it
+
+/** A selection of text, and the marks that cover the whole of it. */
+export interface Formatting {
+  active: string[];
+  from: number;
+  to: number;
+}
+
+const FORMATS = () => [
+  marks.strong,
+  marks.em,
+  marks.strike,
+  marks.code,
+  marks.link,
+];
+
+/** The text selected, outside code, and its marks; null without. */
+export function formattingOf(state: EditorState): Formatting | null {
+  const { selection } = state;
+  if (
+    selection.empty ||
+    !(selection instanceof TextSelection) ||
+    selection.$from.parent.type.spec.code ||
+    selection.$to.parent.type.spec.code
+  ) {
+    return null;
+  }
+  const { from, to } = selection;
+  const active = FORMATS()
+    .filter((type) => {
+      let text = false;
+      let all = true;
+      state.doc.nodesBetween(from, to, (node) => {
+        if (node.isText) {
+          text = true;
+          all &&= type.isInSet(node.marks) !== undefined;
+        }
+      });
+      return text && all;
+    })
+    .map((type) => type.name);
+  return { active, from, to };
+}
+
+export const sameFormatting = (a: Formatting | null, b: Formatting | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.from === b.from &&
+    a.to === b.to &&
+    a.active.join() === b.active.join());
 
 /** After a table, a block of code or a rule at the end: a paragraph to type in. */
 const paragraphAtTheEnd = new Plugin({
@@ -881,16 +1248,19 @@ const paragraphAtTheEnd = new Plugin({
 
 /** Every plugin of the editor, in the order their keys take precedence. */
 export function plugins(options: {
-  /** Keys for the list of emojis, while it shows: first served. */
-  onEmojiKey: (event: KeyboardEvent) => boolean;
+  /** Keys for the list of emojis or blocks, while one shows: first served. */
+  onSuggestionKey: (event: KeyboardEvent) => boolean;
   onLink: () => void;
   placeholder: string;
 }) {
   return [
     new Plugin({
-      props: { handleKeyDown: (_view, event) => options.onEmojiKey(event) },
+      props: {
+        handleKeyDown: (_view, event) => options.onSuggestionKey(event),
+      },
     }),
-    closedEmoji,
+    closedSuggestion,
+    markSelection,
     markdownShortcuts,
     keymap(keys(options.onLink)),
     keymap(baseKeymap),

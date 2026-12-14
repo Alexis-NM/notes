@@ -51,7 +51,7 @@
     text-wrap: balance;
   }
 
-  // The first level is the note's title, as large as a page's in Notion.
+  // The first level is the note's title: larger than all the rest.
   h1 {
     font-size: 2em;
     font-weight: 700;
@@ -83,17 +83,9 @@
     color: var(--muted);
   }
 
-  // An emoji opening the first line: above it, large, as a page's icon in
-  // Notion (setup.ts, titleIcon), the same size over a heading or a
-  // paragraph. A click changes it.
+  // The note's icon, an emoji opening its first line: beside the title, at
+  // its size (setup.ts, titleIcon). A click changes it.
   :global(.note-icon) {
-    display: block;
-    width: fit-content;
-    margin-bottom: 0.15em;
-    font-size: calc(var(--note-size) * 3.25);
-    font-weight: 400;
-    line-height: 1.2;
-    letter-spacing: normal;
     cursor: pointer;
   }
 
@@ -240,43 +232,55 @@
     }
   }
 
+  // The box of ondes.dev's steps: 1.5px of ink, square, on paper.
   :global(.task-box) input {
     appearance: none;
-    display: grid;
-    place-content: center;
+    display: block;
     width: 1.05em;
     height: 1.05em;
     margin: 0;
     background: var(--bg);
-    border: 1.5px solid var(--muted);
+    border: 1.5px solid var(--fg);
     border-radius: $radius;
     cursor: pointer;
+  }
 
-    &::after {
-      content: "";
-      width: 0.55em;
-      height: 0.3em;
-      margin-top: -0.12em;
-      border: solid var(--bg);
-      border-width: 0 0 2px 2px;
-      transform: rotate(-45deg);
-      opacity: 0;
-    }
+  // Done: a stroke of blue felt across the box, out of it at the top, as
+  // ondes.dev ticks its steps (its path, its proportions). Drawn when ticked
+  // by hand (setup.ts, ListItemView).
+  :global(.task-tick) {
+    position: absolute;
+    top: calc((var(--note-leading) * 1em - 1.05em) / 2 - 0.59em);
+    left: -0.2em;
+    display: none;
+    width: 1.575em;
+    height: 1.575em;
+    overflow: visible;
+    pointer-events: none;
 
-    &:checked {
-      background: var(--fg);
-      border-color: var(--fg);
-
-      &::after {
-        opacity: 1;
-      }
+    path {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 1;
     }
   }
 
-  // Under the mouse, an empty box darkens: it can be checked.
+  :global(.task-box) input:checked + :global(.task-tick) {
+    display: block;
+  }
+
+  li[data-ticking] :global(.task-tick) path {
+    animation: tick 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  // Under the mouse, an empty box shows, faintly, the stroke it would get.
   @media (hover: hover) {
-    :global(.task-box):hover input:not(:checked) {
-      border-color: var(--fg);
+    :global(.task-box):hover input:not(:checked) + :global(.task-tick) {
+      display: block;
+      opacity: 0.25;
     }
   }
 
@@ -381,6 +385,12 @@
 
   :global(.ProseMirror-hideselection) *::selection {
     background: transparent;
+  }
+}
+
+@keyframes tick {
+  from {
+    stroke-dashoffset: 1;
   }
 }
 
@@ -514,7 +524,7 @@
   font-size: $text-sm;
 
   &:popover-open {
-    animation: emojis 140ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: appear 140ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
 
@@ -599,27 +609,31 @@
 }
 
 // ---------------------------------------------------------------------------
-// The emojis after ":"
+// The lists that answer what is typed: emojis after ":", blocks after "/"
+// (SuggestionList.tsx)
 
-.emojis {
+.suggestions {
   @include paper;
   position: absolute;
   z-index: 5;
   width: min(17rem, 100%);
+  max-height: min(23.5rem, 60dvh);
   padding: $space-1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   font-family: var(--font-ui);
   font-size: $text-sm;
   line-height: 1.4;
-  animation: emojis 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: appear 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes emojis {
+@keyframes appear {
   from {
     opacity: 0;
   }
 }
 
-.emojiOption {
+.suggestion {
   display: flex;
   align-items: center;
   gap: $space-3;
@@ -636,18 +650,80 @@
   @include coarse;
 }
 
-.emojiChar {
+// An emoji, or a block's icon in pencil.
+.suggestionIcon {
+  display: grid;
   flex: none;
+  place-items: center;
   width: 1.5rem;
+  color: var(--muted);
   font-size: 1.125rem;
   line-height: 1;
-  text-align: center;
+
+  &[data-emoji] {
+    color: inherit;
+  }
 }
 
-.emojiName {
+// The level of a heading, where the others have an icon.
+.level {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.suggestionName {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// The Markdown that types the block, to learn it on the way.
+.suggestionHint {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: $text-xs;
+}
+
+// ---------------------------------------------------------------------------
+// The bar over a selection (FormatBar.tsx)
+
+.formatBar {
+  @include paper;
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  padding: 2px;
+  font-family: var(--font-ui);
+  animation: appear 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.formatButton {
+  @include quiet-button;
+  min-width: 2rem;
+  padding: 0 $space-1;
+  color: var(--fg);
+  font-size: 0.9375rem;
+
+  b {
+    font-weight: 700;
+  }
+
+  i {
+    font-family: var(--font-serif), Georgia, serif;
+    font-style: italic;
+  }
+
+  // The marks the whole selection has, in ink.
+  &[aria-pressed="true"] {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  @include coarse($square: true);
 }
 
 .linkError {

@@ -69,7 +69,7 @@ const SUGGESTED = [
 const FOUND = 48;
 
 /**
- * The sheet that chooses a note's icon, as Notion's: a search by name, in
+ * The sheet that chooses a note's icon: a search by name, in
  * French or English, and a grid of emojis; "Retirer" when the note has
  * one. A click outside or Escape closes it.
  */
