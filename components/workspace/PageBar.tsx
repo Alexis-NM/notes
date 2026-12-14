@@ -8,7 +8,8 @@ import styles from "./PageBar.module.scss";
 
 /**
  * The bar above a note or the trash: the button of the sidebar (a drawer on
- * a phone), where one is, the day and night knob, and the page's actions.
+ * a phone), the page's actions, and in the corner, always at the same
+ * place, the day and night knob.
  */
 export function PageBar({
   children,
@@ -31,8 +32,8 @@ export function PageBar({
         <Icon className={styles.computer} name="sidebar" />
       </button>
       <div className={styles.title}>{title}</div>
-      <DayNight />
       <div className={styles.actions}>{children}</div>
+      <DayNight />
     </header>
   );
 }

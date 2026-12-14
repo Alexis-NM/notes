@@ -1,8 +1,0 @@
-@use "styles" as *;
-
-.count {
-  color: var(--muted);
-  font-size: $text-sm;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}

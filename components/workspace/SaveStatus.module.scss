@@ -1,0 +1,25 @@
+@use "styles" as *;
+
+// In pencil, the size of the bar's icons, in a square as wide as a button
+// of the bar so that it lines up with them.
+.status {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  color: var(--muted);
+  font-size: 1.125rem;
+  cursor: default;
+}
+
+// The mark comes in softly, so that a save at each pause does not blink.
+.mark {
+  animation: appear 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

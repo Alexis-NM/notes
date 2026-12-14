@@ -21,18 +21,24 @@
     0 max(#{$space-4}, env(safe-area-inset-left));
   background: var(--bg);
   transition: opacity 400ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  @include landscape-phone {
+    position: static;
+    min-height: 2.75rem;
+  }
 }
 
 .brand {
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
 }
 
 // The address in full on a computer: notes, of ondes.dev.
 .domain {
   display: none;
   color: var(--muted);
-  font-weight: 400;
+  font-size: $text-sm;
 
   @include from(md) {
     display: inline;
@@ -52,6 +58,10 @@
 
   @include from(md) {
     padding-top: 14vh;
+  }
+
+  @include landscape-phone {
+    padding-top: $space-2;
   }
 }
 

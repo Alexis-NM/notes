@@ -35,6 +35,12 @@
     margin-top: 1.6em;
   }
 
+  // The same room above the first level as before it grew (2.8 lines of
+  // text), in its own, larger em.
+  > * + h1 {
+    margin-top: 1.25em;
+  }
+
   > * + :is(h4, h5, h6) {
     margin-top: 1.2em;
   }
@@ -45,10 +51,16 @@
     text-wrap: balance;
   }
 
+  // The first level is the note's title, as large as a page's in Notion.
   h1 {
-    font-size: 1.75em;
+    font-size: 2em;
     font-weight: 700;
-    letter-spacing: -0.02em;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+
+    @include from(md) {
+      font-size: 2.25em;
+    }
   }
 
   h2 {
@@ -69,6 +81,24 @@
 
   h6 {
     color: var(--muted);
+  }
+
+  // An emoji opening the first line: above it, large, as a page's icon in
+  // Notion (setup.ts, titleIcon), the same size over a heading or a
+  // paragraph. A click changes it.
+  :global(.note-icon) {
+    display: block;
+    width: fit-content;
+    margin-bottom: 0.15em;
+    font-size: calc(var(--note-size) * 3.25);
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: normal;
+    cursor: pointer;
+  }
+
+  &[contenteditable="false"] :global(.note-icon) {
+    cursor: default;
   }
 
   strong {
@@ -120,7 +150,7 @@
       top: 0.35em;
       right: 0.6em;
       color: var(--muted);
-      font-family: var(--font-sans), system-ui, sans-serif;
+      font-family: var(--font-ui);
       font-size: 0.75em;
       pointer-events: none;
     }
@@ -165,29 +195,49 @@
     font-variant-numeric: tabular-nums;
   }
 
-  // A task: its box in the bullet's place.
+  // A task: its box in the bullet's place, centred on its first line.
   li[data-checked] {
     display: flex;
     gap: 0.5em;
     margin-left: -1.5em;
     list-style: none;
 
+    // The item's second child, after the box, but its first line: no
+    // space above it, or the text would sit lower than the box.
     > :global(.task-text) {
       flex: 1;
       min-width: 0;
+      margin-top: 0;
+
+      > * + * {
+        margin-top: 0.25em;
+      }
     }
   }
 
-  li[data-checked="true"] > :global(.task-text) {
+  // Done: its own line struck through, not the tasks nested under it.
+  li[data-checked="true"] > :global(.task-text) > p:first-child {
     color: var(--muted);
     text-decoration: line-through;
   }
 
+  // Around the box, as tall as the line: a click anywhere on it checks.
   :global(.task-box) {
+    position: relative;
     display: flex;
+    flex: none;
     align-items: center;
     height: calc(var(--note-leading) * 1em);
+    cursor: pointer;
     user-select: none;
+
+    // Wider than the box, for a finger: into the margin on the left and
+    // the gap on the right, never over the text or the next line.
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0 -0.3em 0 -0.75em;
+    }
   }
 
   :global(.task-box) input {
@@ -223,7 +273,16 @@
     }
   }
 
-  &[contenteditable="false"] :global(.task-box) input {
+  // Under the mouse, an empty box darkens: it can be checked.
+  @media (hover: hover) {
+    :global(.task-box):hover input:not(:checked) {
+      border-color: var(--fg);
+    }
+  }
+
+  // Read only (a note in the trash): nothing to check.
+  &[contenteditable="false"] :global(.task-box) {
+    cursor: default;
     pointer-events: none;
   }
 
@@ -244,7 +303,7 @@
     border: 1px dashed var(--muted);
     border-radius: $radius;
     color: var(--muted);
-    font-family: var(--font-sans), system-ui, sans-serif;
+    font-family: var(--font-ui);
     font-size: 0.8125em;
     text-overflow: ellipsis;
     vertical-align: baseline;
@@ -344,7 +403,7 @@
   gap: $space-1;
   max-width: min(28rem, 100%);
   padding: $space-1;
-  font-family: var(--font-sans), system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: $text-sm;
   line-height: 1.4;
 }
@@ -396,7 +455,7 @@
   min-width: 0;
   padding: $space-1 $space-2;
   background: var(--bg);
-  border: 1px solid var(--rule);
+  border: 1px solid var(--fg);
   border-radius: $radius;
   font-size: $text-sm;
 
@@ -404,9 +463,191 @@
     border-color: var(--accent);
   }
 
+  // Refused: 2px of ink, every field having 1px of it.
   &[aria-invalid="true"] {
     border-color: var(--fg);
+    box-shadow: inset 0 0 0 1px var(--fg);
   }
+}
+
+// ---------------------------------------------------------------------------
+// The note's icon: "Ajouter une icône" above the first line, and the sheet
+// that chooses it (IconPicker.tsx)
+
+// Under the mouse only, when it is over the first line or the button.
+.addIcon {
+  @include quiet-button;
+  position: absolute;
+  top: 0;
+  left: -$space-2;
+  min-height: 1.75rem;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  translate: 0 calc(-100% - #{$space-1});
+  opacity: 0;
+  transition: opacity 160ms ease;
+
+  // A touch screen has no hover: the note's menu offers it.
+  @media (hover: none) {
+    display: none;
+  }
+
+  &:hover,
+  &:focus-visible,
+  &[aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+
+.editor:has(:global(.ProseMirror) > :first-child:hover) .addIcon {
+  opacity: 1;
+}
+
+.iconPicker {
+  @include paper;
+  position: fixed;
+  inset: auto;
+  width: min(19rem, calc(100vw - 1rem));
+  margin: 0;
+  padding: $space-2;
+  font-family: var(--font-ui);
+  font-size: $text-sm;
+
+  &:popover-open {
+    animation: emojis 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.iconHead {
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+}
+
+.iconSearch {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 $space-2;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  border-radius: $radius;
+  font-size: $text-sm;
+
+  &:focus {
+    border-color: var(--accent);
+  }
+
+  &::placeholder {
+    color: var(--muted);
+  }
+
+  &::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  @include coarse;
+}
+
+.iconRemove {
+  @include quiet-button;
+  color: var(--fg);
+}
+
+// Eight emojis a row, six on a touch screen, each a square of 36px, 44px
+// for a finger.
+.iconGrid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  max-height: 14rem;
+  margin-top: $space-2;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  @media (pointer: coarse) {
+    grid-template-columns: repeat(6, 1fr);
+    max-height: 17rem;
+  }
+}
+
+.iconChoice {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: $radius;
+  font-size: 1.375rem;
+  line-height: 1;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--hover);
+    }
+  }
+
+  &:focus-visible {
+    background: var(--hover);
+  }
+}
+
+.iconNone {
+  padding: $space-3 $space-1 $space-1;
+  color: var(--muted);
+}
+
+// ---------------------------------------------------------------------------
+// The emojis after ":"
+
+.emojis {
+  @include paper;
+  position: absolute;
+  z-index: 5;
+  width: min(17rem, 100%);
+  padding: $space-1;
+  font-family: var(--font-ui);
+  font-size: $text-sm;
+  line-height: 1.4;
+  animation: emojis 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes emojis {
+  from {
+    opacity: 0;
+  }
+}
+
+.emojiOption {
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  min-height: 2rem;
+  padding: 0 $space-2;
+  border-radius: $radius;
+  color: var(--fg);
+  cursor: pointer;
+
+  &[aria-selected="true"] {
+    background: var(--hover);
+  }
+
+  @include coarse;
+}
+
+.emojiChar {
+  flex: none;
+  width: 1.5rem;
+  font-size: 1.125rem;
+  line-height: 1;
+  text-align: center;
+}
+
+.emojiName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .linkError {

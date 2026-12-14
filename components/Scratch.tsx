@@ -1,15 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { DayNight } from "./DayNight";
 import { copyMarkdown, downloadMarkdown } from "./download";
 import { Editor, type EditorHandle } from "./editor/Editor";
+import { IconMenuItem } from "./editor/IconMenuItem";
+import { Label } from "./Label";
 import { Menu, MenuItem, MenuLink, MenuSeparator } from "./Menu";
 import { Preferences } from "./Preferences";
 import styles from "./Scratch.module.scss";
 import { useToast } from "./Toast";
 import { useTypingFade } from "./useTypingFade";
-import { WordCount } from "./WordCount";
 
 /** Where the visitor's note lives: this browser only. */
 export const SCRATCH_KEY = "scratch";
@@ -37,8 +38,6 @@ export function Scratch() {
     }
   }, []);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const wordsTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [words, setWords] = useState<number | null>(null);
   const [toast, showToast] = useToast();
   useTypingFade(page);
 
@@ -100,12 +99,12 @@ export function Scratch() {
     <div className={styles.page} ref={page}>
       <header className={styles.bar}>
         <span className={styles.brand}>
-          notes<span className={styles.domain}>.ondes.dev</span>
+          <Label>Notes</Label>
+          <span className={styles.domain}>.ondes.dev</span>
         </span>
         <div className={styles.tools}>
-          <WordCount words={words} />
-          <DayNight />
           <Menu icon="more" label="Menu de la note">
+            <IconMenuItem getEditor={() => editor.current} />
             <MenuItem
               icon="copy"
               onSelect={() =>
@@ -147,6 +146,7 @@ export function Scratch() {
               Connexion
             </MenuLink>
           </Menu>
+          <DayNight />
         </div>
       </header>
       <main className={styles.main}>
@@ -156,11 +156,6 @@ export function Scratch() {
           initial={readScratch}
           label="Note"
           onChange={({ remote }) => {
-            clearTimeout(wordsTimer.current);
-            wordsTimer.current = setTimeout(
-              () => setWords(editor.current?.words() ?? 0),
-              remote ? 0 : 150,
-            );
             if (!remote) {
               pending.current = true;
               clearTimeout(saveTimer.current);

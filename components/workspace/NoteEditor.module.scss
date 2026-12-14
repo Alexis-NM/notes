@@ -14,25 +14,9 @@
   @include from(md) {
     padding-top: 10vh;
   }
-}
 
-.status {
-  color: var(--muted);
-  font-size: $text-sm;
-  white-space: nowrap;
-
-  &:empty {
-    display: none;
-  }
-
-  // The words of "Hors ligne · gardé sur cet appareil" that a phone has no
-  // room for.
-  max-width: 9rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-
-  @include from(md) {
-    max-width: none;
+  @include landscape-phone {
+    padding-top: $space-2;
   }
 }
 
@@ -55,7 +39,7 @@
   font-size: var(--note-size);
 
   > * {
-    font-family: var(--font-sans), system-ui, sans-serif;
+    font-family: var(--font-ui);
     font-size: $text-sm;
   }
 }

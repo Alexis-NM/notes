@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   cleanName,
-  countWords,
   fileName,
   fold,
+  iconSpan,
   isContent,
   isFolderName,
   isId,
@@ -11,6 +11,7 @@ import {
   plainLine,
   snippetOf,
   splitAtMatch,
+  splitIcon,
   TITLE_MAX,
   titleOf,
 } from "./notes";
@@ -52,6 +53,43 @@ describe("checks", () => {
     expect(isVersion(1.5)).toBe(false);
     expect(isVersion("1")).toBe(false);
     expect(isVersion(2 ** 31)).toBe(false);
+  });
+});
+
+describe("splitIcon", () => {
+  test("takes an emoji opening the title as the note's icon", () => {
+    expect(splitIcon("💡 Idées de projets")).toEqual({
+      icon: "💡",
+      name: "Idées de projets",
+    });
+    expect(splitIcon("🛒Courses")).toEqual({ icon: "🛒", name: "Courses" });
+    expect(splitIcon("💡")).toEqual({ icon: "💡", name: "" });
+  });
+
+  test("keeps an emoji of many code points whole", () => {
+    expect(splitIcon("👩‍💻 Travail").icon).toBe("👩‍💻");
+    expect(splitIcon("👍🏽 Validé").icon).toBe("👍🏽");
+    expect(splitIcon("🇫🇷 Voyage").icon).toBe("🇫🇷");
+    expect(splitIcon("❤️ Merci").icon).toBe("❤️");
+    expect(splitIcon("1️⃣ Premier").icon).toBe("1️⃣");
+  });
+
+  test("leaves text, and symbols that read as text, in the name", () => {
+    expect(splitIcon("Idées")).toEqual({ icon: null, name: "Idées" });
+    expect(splitIcon("")).toEqual({ icon: null, name: "" });
+    expect(splitIcon("© 2026 Rapport").icon).toBeNull();
+    expect(splitIcon("1. Premier").icon).toBeNull();
+    expect(splitIcon("Courses 🛒").icon).toBeNull();
+  });
+});
+
+describe("iconSpan", () => {
+  test("reaches over the icon and the spaces after it", () => {
+    expect(iconSpan("💡 Idées")).toEqual({ icon: "💡", length: 3 });
+    expect(iconSpan("💡   Idées")).toEqual({ icon: "💡", length: 5 });
+    expect(iconSpan("💡")).toEqual({ icon: "💡", length: 2 });
+    expect(iconSpan("👩‍💻 Code")).toEqual({ icon: "👩‍💻", length: 6 });
+    expect(iconSpan("Idées")).toBeNull();
   });
 });
 
@@ -122,16 +160,6 @@ describe("search", () => {
     const snippet = snippetOf(content, "needle", 20);
     expect(snippet.startsWith("…")).toBe(true);
     expect(snippet.slice(1).split(" ")[0]).toMatch(/^(lorem|ipsum)$/);
-  });
-});
-
-describe("countWords", () => {
-  test("counts words, whatever their language and punctuation", () => {
-    expect(countWords("")).toBe(0);
-    expect(countWords("  ")).toBe(0);
-    expect(countWords("Bonjour le monde")).toBe(3);
-    expect(countWords("C'est l’été — vingt-deux ans, 3,5 km !")).toBe(7);
-    expect(countWords("- [ ] item\n# Titre")).toBe(2);
   });
 });
 

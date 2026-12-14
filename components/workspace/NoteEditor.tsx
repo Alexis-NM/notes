@@ -13,41 +13,18 @@ import {
 import { restoreNote, saveNote, trashNote } from "@/app/notes/actions";
 import { copyMarkdown, downloadMarkdown } from "@/components/download";
 import { Editor, type EditorHandle } from "@/components/editor/Editor";
+import { IconMenuItem } from "@/components/editor/IconMenuItem";
 import { Menu, MenuItem, MenuSeparator } from "@/components/Menu";
 import { useTypingFade } from "@/components/useTypingFade";
-import { WordCount } from "@/components/WordCount";
 import { type Note, type NoteSummary, titleOf } from "@/lib/notes";
-import {
-  browserDrafts,
-  conflictCopy,
-  NoteSaver,
-  type SaveStatus,
-} from "@/lib/saver";
+import { browserDrafts, conflictCopy, NoteSaver } from "@/lib/saver";
 import { folderPath } from "@/lib/workspace";
 import { useTree, useWorkspace } from "./context";
 import styles from "./NoteEditor.module.scss";
 import { openNotes, recovering } from "./openNotes";
 import { PageBar } from "./PageBar";
+import { SaveStatus } from "./SaveStatus";
 import { ScratchImport } from "./ScratchImport";
-
-/** What the bar says of the saving. */
-function statusText(status: SaveStatus, offline: boolean, edited: boolean) {
-  switch (status) {
-    case "conflict":
-      return "Conflit";
-    case "trashed":
-      return "Dans la corbeille";
-    case "retrying":
-      return "Hors ligne · gardé sur cet appareil";
-  }
-  if (offline) {
-    return edited ? "Hors ligne · gardé sur cet appareil" : "Hors ligne";
-  }
-  if (!edited) {
-    return "";
-  }
-  return status === "saved" ? "Enregistré" : "Enregistrement…";
-}
 
 /**
  * A note being written: saved as it is typed (lib/saver.ts), kept on the
@@ -73,8 +50,6 @@ export function NoteEditor({
       editor.current = handle;
     }
   }, []);
-  const wordsTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [words, setWords] = useState<number | null>(null);
   const [edited, setEdited] = useState(false);
   const offline = useOffline();
   const folder = note.version === 0 ? folderId : note.folderId;
@@ -298,10 +273,7 @@ export function NoteEditor({
           </Suspense>
         }
       >
-        <span className={styles.status}>
-          {statusText(status, offline, edited)}
-        </span>
-        <WordCount words={words} />
+        <SaveStatus edited={edited} offline={offline} status={status} />
         <Menu icon="more" label="Menu de la note">
           <MenuItem icon="compose" onSelect={() => newNote(folder)}>
             Nouvelle note
@@ -315,6 +287,7 @@ export function NoteEditor({
           >
             Déplacer…
           </MenuItem>
+          <IconMenuItem getEditor={() => editor.current} />
           <MenuSeparator />
           <MenuItem
             icon="copy"
@@ -395,11 +368,6 @@ export function NoteEditor({
           initial={() => note.content}
           label="Note"
           onChange={({ remote }) => {
-            clearTimeout(wordsTimer.current);
-            wordsTimer.current = setTimeout(
-              () => setWords(editor.current?.words() ?? 0),
-              remote ? 0 : 150,
-            );
             if (!remote) {
               setEdited(true);
               saver.edited();

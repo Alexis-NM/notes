@@ -18,6 +18,7 @@ import {
   trashNote,
 } from "@/app/notes/actions";
 import { Icon } from "@/components/Icon";
+import { Label } from "@/components/Label";
 import { Menu, MenuItem, MenuLink, MenuSeparator } from "@/components/Menu";
 import { Preferences } from "@/components/Preferences";
 import {
@@ -25,6 +26,7 @@ import {
   type Folder,
   isFolderName,
   type NoteSummary,
+  splitIcon,
   type Tree,
 } from "@/lib/notes";
 import {
@@ -206,7 +208,9 @@ export function Sidebar() {
   return (
     <>
       <div className={styles.head}>
-        <span className={styles.brand}>notes</span>
+        <span className={styles.brand}>
+          <Label>Notes</Label>
+        </span>
         <button
           aria-label="Rechercher"
           className={styles.icon}
@@ -229,7 +233,7 @@ export function Sidebar() {
 
       <nav aria-label="Notes" className={styles.tree}>
         <div className={styles.group}>
-          <h2 className={styles.groupLabel}>Dossiers</h2>
+          <h2 className={styles.groupLabel}>dossiers</h2>
           <button
             aria-label="Nouveau dossier"
             className={styles.icon}
@@ -247,7 +251,7 @@ export function Sidebar() {
         )}
 
         <div className={styles.group}>
-          <h2 className={styles.groupLabel}>Notes</h2>
+          <h2 className={styles.groupLabel}>notes</h2>
         </div>
         {empty ? (
           <p className={styles.hint}>
@@ -387,6 +391,9 @@ function NoteRow({
   onTrash: () => void;
 }) {
   const { move } = useWorkspace();
+  // An emoji opening the title is the note's icon, in the column of the
+  // folders' chevrons; the name lines up with theirs.
+  const { icon, name } = splitIcon(note.title);
   return (
     <li>
       <div className={styles.row} style={indent(depth)}>
@@ -396,8 +403,9 @@ function NoteRow({
           href={`/notes/${note.id}`}
           onClick={onOpen}
         >
-          {note.title ? (
-            <span className={styles.name}>{note.title}</span>
+          <span className={styles.icon}>{icon}</span>
+          {name ? (
+            <span className={styles.name}>{name}</span>
           ) : (
             <span className={`${styles.name} ${styles.untitled}`}>
               Sans titre
@@ -473,7 +481,9 @@ export function SidebarSkeleton() {
   return (
     <>
       <div className={styles.head}>
-        <span className={styles.brand}>notes</span>
+        <span className={styles.brand}>
+          <Label>Notes</Label>
+        </span>
       </div>
       <div aria-hidden="true" className={styles.skeleton}>
         <span />

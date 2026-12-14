@@ -5,6 +5,7 @@ import { EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import {
   type Ref,
+  useCallback,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -12,12 +13,25 @@ import {
   useRef,
   useState,
 } from "react";
+import { Icon } from "@/components/Icon";
+import type { Anchor } from "@/components/place";
 import { schema } from "@/lib/markdown/schema";
 import { serializeMarkdown } from "@/lib/markdown/serializer";
-import { countWords } from "@/lib/notes";
 import styles from "./Editor.module.scss";
+import { EmojiPicker } from "./EmojiPicker";
+import { IconPicker } from "./IconPicker";
 import { LinkBubble, type LinkInfo, linkInfo, sameLink } from "./LinkBubble";
-import { documentOf, nodeViews, plugins, REMOTE } from "./setup";
+import {
+  documentOf,
+  type EmojiQuery,
+  emojiQuery,
+  nodeViews,
+  plugins,
+  REMOTE,
+  sameEmojiQuery,
+  type TitleIcon,
+  titleIconOf,
+} from "./setup";
 
 /** What the page holding the editor can ask of it. */
 export interface EditorHandle {
@@ -29,7 +43,14 @@ export interface EditorHandle {
   /** Shows the server's text, as a change no one typed and undo skips. */
   replace(markdown: string): void;
   undo(): void;
-  words(): number;
+  /**
+   * The note's icon, the emoji opening its first line: null without one,
+   * undefined when the note takes none (read only, or opening with a list
+   * or code).
+   */
+  icon(): string | null | undefined;
+  /** Opens the sheet that chooses the note's icon, under its first line. */
+  chooseIcon(): void;
 }
 
 interface EditorProps {
@@ -69,6 +90,48 @@ export function Editor({
   const [link, setLink] = useState<LinkInfo | null>(null);
   const [editingLink, setEditingLink] = useState(false);
   const [focused, setFocused] = useState(false);
+  // The ":word" before the cursor, and what the keys do while its list shows.
+  const [emoji, setEmoji] = useState<EmojiQuery | null>(null);
+  const emojiKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null);
+  // The note's first line as a place for an icon, and the sheet choosing
+  // it: where it opens, and whether the text had the focus then.
+  const [title, setTitle] = useState<TitleIcon | null>(null);
+  const [choosing, setChoosing] = useState<{
+    anchor: Anchor;
+    refocus: boolean;
+  } | null>(null);
+
+  const chooseIcon = useCallback((anchor: Anchor) => {
+    const current = view.current;
+    if (current?.editable) {
+      setChoosing({ anchor, refocus: current.hasFocus() });
+    }
+  }, []);
+
+  /** Puts the icon chosen at the start of the first line, or takes it away. */
+  const putIcon = (chosen: string | null) => {
+    const current = view.current;
+    const place = current && titleIconOf(current.state.doc);
+    if (current && place) {
+      const tr = current.state.tr;
+      if (chosen === null) {
+        tr.delete(place.from, place.to);
+      } else if (place.icon) {
+        tr.insertText(chosen, place.from, place.from + place.icon.length);
+      } else {
+        tr.insertText(`${chosen} `, place.from);
+      }
+      current.dispatch(tr);
+    }
+    closeIcons();
+  };
+
+  const closeIcons = () => {
+    if (choosing?.refocus) {
+      view.current?.focus();
+    }
+    setChoosing(null);
+  };
 
   const changed = useEffectEvent((remote: boolean) => onChange?.({ remote }));
   const create = useEffectEvent(
@@ -87,7 +150,15 @@ export function Editor({
           instance.updateState(instance.state.apply(tr));
           const next = linkInfo(instance);
           setLink((current) => (sameLink(current, next) ? current : next));
+          const typed = emojiQuery(instance.state);
+          setEmoji((current) =>
+            sameEmojiQuery(current, typed) ? current : typed,
+          );
           if (tr.docChanged) {
+            const first = titleIconOf(instance.state.doc);
+            setTitle((current) =>
+              sameTitle(current, first) ? current : first,
+            );
             changed(tr.getMeta(REMOTE) === true);
           }
         },
@@ -110,6 +181,25 @@ export function Editor({
             setFocused(true);
             return false;
           },
+          // A click on the note's icon changes it, as in Notion: the
+          // press leaves the cursor where it is, the click opens the sheet
+          // (opened on the press, the release would close it at once).
+          mousedown: (current, event) => {
+            if (!(iconAt(event.target) && current.editable)) {
+              return false;
+            }
+            event.preventDefault();
+            return true;
+          },
+          click: (current, event) => {
+            const icon = iconAt(event.target);
+            if (!(icon && current.editable)) {
+              return false;
+            }
+            const box = icon.getBoundingClientRect();
+            chooseIcon({ bottom: box.bottom, left: box.left, top: box.top });
+            return true;
+          },
         },
         nodeViews,
         state:
@@ -117,6 +207,7 @@ export function Editor({
           EditorState.create({
             doc: documentOf(initial()),
             plugins: plugins({
+              onEmojiKey: (event) => emojiKeys.current?.(event) ?? false,
               onLink: () => setEditingLink(true),
               placeholder,
             }),
@@ -140,6 +231,7 @@ export function Editor({
     const instance = create(mount.current, last.current);
     last.current = null;
     view.current = instance;
+    setTitle(titleIconOf(instance.state.doc));
     // The text shown, as a change no one typed: counts can start.
     changed(true);
     return () => {
@@ -150,6 +242,8 @@ export function Editor({
       // the cursor any more (the new view tells again when it shows).
       setFocused(false);
       setLink(null);
+      setEmoji(null);
+      setChoosing(null);
     };
   }, []);
 
@@ -202,23 +296,44 @@ export function Editor({
           current.focus();
         }
       },
-      words: () =>
-        view.current
-          ? countWords(
-              view.current.state.doc.textBetween(
-                0,
-                view.current.state.doc.content.size,
-                " ",
-                " ",
-              ),
-            )
-          : 0,
+      icon() {
+        const current = view.current;
+        return current?.editable
+          ? titleIconOf(current.state.doc)?.icon
+          : undefined;
+      },
+      chooseIcon() {
+        const current = view.current;
+        if (current && titleIconOf(current.state.doc)) {
+          const at = current.coordsAtPos(1);
+          chooseIcon({ bottom: at.bottom, left: at.left, top: at.top });
+        }
+      },
     }),
-    [],
+    [chooseIcon],
   );
 
   return (
     <div className={[styles.editor, className].filter(Boolean).join(" ")}>
+      {/* Above the first line, under the mouse: as in Notion. On a touch
+          screen, the note's menu offers it. */}
+      {editable && title && !title.icon && (
+        <button
+          aria-expanded={choosing !== null}
+          aria-haspopup="dialog"
+          className={styles.addIcon}
+          onClick={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            chooseIcon({ bottom: box.bottom, left: box.left, top: box.top });
+          }}
+          // The text keeps the focus, and gets it back once chosen.
+          onMouseDown={(event) => event.preventDefault()}
+          type="button"
+        >
+          <Icon name="smile" />
+          Ajouter une icône
+        </button>
+      )}
       <div ref={mount} />
       {(editingLink || (focused && link)) && (
         <LinkBubble
@@ -233,6 +348,34 @@ export function Editor({
           onEdit={() => setEditingLink(true)}
         />
       )}
+      {focused && emoji && editable && (
+        <EmojiPicker
+          getView={() => view.current}
+          key={emoji.from}
+          keys={emojiKeys}
+          query={emoji}
+        />
+      )}
+      {choosing && (
+        <IconPicker
+          anchor={choosing.anchor}
+          current={title?.icon ?? null}
+          onClose={closeIcons}
+          onPick={putIcon}
+        />
+      )}
     </div>
   );
 }
+
+/** The note's icon, if the event's target is in it. */
+const iconAt = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest(".note-icon") : null;
+
+const sameTitle = (a: TitleIcon | null, b: TitleIcon | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.icon === b.icon &&
+    a.from === b.from &&
+    a.to === b.to);

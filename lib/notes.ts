@@ -161,6 +161,47 @@ export function titleOf(markdown: string): string {
   return "";
 }
 
+const graphemes = new Intl.Segmenter("fr", { granularity: "grapheme" });
+
+/**
+ * An emoji as one sees it: a character drawn as a picture by default (and
+ * flags), one asked to be (U+FE0F), or a keycap. Not "©" or "↔" alone,
+ * which read as text.
+ */
+export const isEmoji = (grapheme: string) =>
+  /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|\u20E3/u.test(
+    grapheme,
+  );
+
+/**
+ * An emoji at the start of a title is the note's icon, as a page's in
+ * Notion: shown apart from the rest, its name.
+ */
+export function splitIcon(title: string): {
+  icon: string | null;
+  name: string;
+} {
+  const first = graphemes.segment(title)[Symbol.iterator]().next().value;
+  if (!(first && isEmoji(first.segment))) {
+    return { icon: null, name: title };
+  }
+  return {
+    icon: first.segment,
+    name: title.slice(first.segment.length).trimStart(),
+  };
+}
+
+/**
+ * The icon opening a title and how far it reaches, the spaces after it
+ * included (they would otherwise start the name's line); null without one.
+ */
+export function iconSpan(
+  title: string,
+): { icon: string; length: number } | null {
+  const { icon, name } = splitIcon(title);
+  return icon ? { icon, length: title.length - name.length } : null;
+}
+
 /**
  * Lowercase and without accents, with, for each character of the result,
  * the index in `text` it comes from: a match found in the folded text is
@@ -208,11 +249,6 @@ export function snippetOf(content: string, query: string, radius = 70): string {
 
 /** The longest search query the server accepts. */
 export const QUERY_MAX = 100;
-
-/** Words as one counts them: runs of letters or digits, apostrophes and hyphens inside. */
-export function countWords(text: string): number {
-  return text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
-}
 
 /** The name of a downloaded note: its title, plain and short, then `.md`. */
 export function fileName(title: string): string {

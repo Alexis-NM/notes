@@ -35,6 +35,7 @@ import {
   type Command,
   type EditorState,
   Plugin,
+  PluginKey,
   TextSelection,
 } from "prosemirror-state";
 import {
@@ -51,9 +52,11 @@ import {
   type NodeView,
   type ViewMutationRecord,
 } from "prosemirror-view";
+import { emojiQueryAt } from "@/lib/emoji";
 import { looksLikeMarkdown, parseMarkdown } from "@/lib/markdown/parser";
 import { isSafeHref, isSafeSrc, schema } from "@/lib/markdown/schema";
 import { fragmentToMarkdown } from "@/lib/markdown/serializer";
+import { iconSpan } from "@/lib/notes";
 
 const { marks, nodes } = schema;
 
@@ -577,6 +580,7 @@ class ListItemView implements NodeView {
   dom: HTMLLIElement;
   contentDOM: HTMLElement;
   private box: HTMLInputElement | null = null;
+  private holder: HTMLElement | null = null;
 
   constructor(
     private node: Node,
@@ -597,11 +601,22 @@ class ListItemView implements NodeView {
     box.checked = node.attrs.checked;
     box.setAttribute("aria-label", "Fait");
     box.addEventListener("change", () => this.toggle());
+    // Checking a task leaves the focus, and the cursor, in the text (on a
+    // phone, the keyboard stays). A click beside the box, on the room
+    // around it, checks it too: passed on, rather than by a <label>, which
+    // would give the box the focus.
+    holder.addEventListener("mousedown", (event) => event.preventDefault());
+    holder.addEventListener("click", (event) => {
+      if (event.target !== box) {
+        box.click();
+      }
+    });
     holder.append(box);
     this.contentDOM = document.createElement("div");
     this.contentDOM.className = "task-text";
     this.dom.append(holder, this.contentDOM);
     this.box = box;
+    this.holder = holder;
   }
 
   private toggle() {
@@ -637,14 +652,17 @@ class ListItemView implements NodeView {
   }
 
   stopEvent(event: Event) {
-    return this.box !== null && event.target === this.box;
+    return (
+      this.holder !== null &&
+      event.target instanceof globalThis.Node &&
+      this.holder.contains(event.target)
+    );
   }
 
   ignoreMutation(mutation: ViewMutationRecord) {
     return (
-      this.box !== null &&
-      (mutation.target === this.box ||
-        mutation.target === this.box.parentNode ||
+      this.holder !== null &&
+      (this.holder.contains(mutation.target) ||
         (mutation.type === "attributes" && mutation.target === this.dom))
     );
   }
@@ -734,6 +752,120 @@ function placeholder(text: string) {
   });
 }
 
+/** The note's first line, as a place for an icon. */
+export interface TitleIcon {
+  /** The emoji opening it, if any. */
+  icon: string | null;
+  /** Where its text starts. */
+  from: number;
+  /** Where its icon ends, the spaces after it included (`from` without one). */
+  to: number;
+}
+
+/**
+ * The first line of the note, when a paragraph or a heading (a list or a
+ * block of code takes no icon), and the emoji opening it.
+ */
+export function titleIconOf(doc: Node): TitleIcon | null {
+  const first = doc.firstChild;
+  if (first?.type !== nodes.paragraph && first?.type !== nodes.heading) {
+    return null;
+  }
+  const text = first.firstChild;
+  const span = text?.isText ? iconSpan(text.text ?? "") : null;
+  return { from: 1, icon: span?.icon ?? null, to: 1 + (span?.length ?? 0) };
+}
+
+/**
+ * An emoji opening the note's first line shows above it and larger, as a
+ * page's icon in Notion (the sidebar shows it beside the name); a click on
+ * it changes it (Editor.tsx). It stays text: the Markdown, the cursor and
+ * undo see nothing else.
+ */
+const titleIcon = new Plugin({
+  props: {
+    decorations(state) {
+      const title = titleIconOf(state.doc);
+      return title?.icon
+        ? DecorationSet.create(state.doc, [
+            Decoration.inline(title.from, title.to, { class: "note-icon" }),
+          ])
+        : null;
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Emojis after ":"
+
+/** The ":word" being typed before the cursor, which the list of emojis answers. */
+export interface EmojiQuery {
+  /** The colon's position. */
+  from: number;
+  query: string;
+  to: number;
+}
+
+/** The colon whose list was closed with Escape, if any. */
+const emojiClosed = new PluginKey<number | null>("emojiClosed");
+
+const closedEmoji = new Plugin<number | null>({
+  key: emojiClosed,
+  state: {
+    init: () => null,
+    apply(tr, closed) {
+      const meta: number | null | undefined = tr.getMeta(emojiClosed);
+      if (meta !== undefined) {
+        return meta;
+      }
+      if (closed === null) {
+        return null;
+      }
+      const moved = tr.mapping.mapResult(closed);
+      return moved.deleted ? null : moved.pos;
+    },
+  },
+});
+
+/** The ":word" before the cursor, outside code, unless its list was closed. */
+export function emojiQuery(state: EditorState): EmojiQuery | null {
+  const { $from, empty } = state.selection;
+  if (
+    !(empty && $from.parent.isTextblock) ||
+    $from.parent.type.spec.code ||
+    marks.code.isInSet($from.marks())
+  ) {
+    return null;
+  }
+  const before = $from.parent.textBetween(
+    Math.max(0, $from.parentOffset - 40),
+    $from.parentOffset,
+    undefined,
+    "\ufffc",
+  );
+  const typed = emojiQueryAt(before);
+  if (!typed) {
+    return null;
+  }
+  const from = $from.pos - typed.length;
+  if (emojiClosed.getState(state) === from) {
+    return null;
+  }
+  return { from, query: typed.slice(1), to: $from.pos };
+}
+
+/** Closes the list of the colon at `from` (Escape), until another colon. */
+export const closeEmoji = (state: EditorState, from: number) =>
+  state.tr.setMeta(emojiClosed, from);
+
+export const sameEmojiQuery = (a: EmojiQuery | null, b: EmojiQuery | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.from === b.from &&
+    a.to === b.to &&
+    a.query === b.query);
+
 /** After a table, a block of code or a rule at the end: a paragraph to type in. */
 const paragraphAtTheEnd = new Plugin({
   appendTransaction(_transactions, _old, state) {
@@ -748,8 +880,17 @@ const paragraphAtTheEnd = new Plugin({
 });
 
 /** Every plugin of the editor, in the order their keys take precedence. */
-export function plugins(options: { onLink: () => void; placeholder: string }) {
+export function plugins(options: {
+  /** Keys for the list of emojis, while it shows: first served. */
+  onEmojiKey: (event: KeyboardEvent) => boolean;
+  onLink: () => void;
+  placeholder: string;
+}) {
   return [
+    new Plugin({
+      props: { handleKeyDown: (_view, event) => options.onEmojiKey(event) },
+    }),
+    closedEmoji,
     markdownShortcuts,
     keymap(keys(options.onLink)),
     keymap(baseKeymap),
@@ -758,6 +899,7 @@ export function plugins(options: { onLink: () => void; placeholder: string }) {
     tableEditing(),
     clipboardAndClicks,
     placeholder(options.placeholder),
+    titleIcon,
     paragraphAtTheEnd,
   ];
 }
