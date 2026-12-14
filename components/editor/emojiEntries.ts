@@ -10,7 +10,7 @@ let entries: Promise<EmojiEntries> | null = null;
  * when first asked for: after ":", or to choose a note's icon. Offline and
  * never loaded, asked again the next time.
  */
-export function loadEmojiEntries(): Promise<EmojiEntries> {
+function loadEmojiEntries(): Promise<EmojiEntries> {
   if (!entries) {
     entries = import("@/lib/emoji-data").then(({ EMOJI_DATA }) =>
       parseEmoji(EMOJI_DATA),

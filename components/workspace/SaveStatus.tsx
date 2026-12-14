@@ -4,7 +4,7 @@ import styles from "./SaveStatus.module.scss";
 type Mark = "none" | "check" | "off" | "alert";
 
 /** What the bar shows of the saving: its words, and the mark in the cloud. */
-export function saveState(
+function saveState(
   status: Status,
   offline: boolean,
   edited: boolean,

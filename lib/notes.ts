@@ -169,7 +169,7 @@ const graphemes = new Intl.Segmenter("fr", { granularity: "grapheme" });
  * flags), one asked to be (U+FE0F), or a keycap. Not "©" or "↔" alone,
  * which read as text.
  */
-export const isEmoji = (grapheme: string) =>
+const isEmoji = (grapheme: string) =>
   /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|\u20E3/u.test(
     grapheme,
   );
