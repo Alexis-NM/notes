@@ -245,23 +245,23 @@
     cursor: pointer;
   }
 
-  // Done: a stroke of blue felt across the box, out of it at the top, as
-  // ondes.dev ticks its steps (its path, its proportions). Drawn when ticked
-  // by hand (setup.ts, ListItemView).
+  // Done: a tick of blue felt, a little curved as drawn by hand, in the
+  // middle of the box (its square, over it). Drawn when ticked by hand
+  // (setup.ts, ListItemView).
   :global(.task-tick) {
     position: absolute;
-    top: calc((var(--note-leading) * 1em - 1.05em) / 2 - 0.59em);
-    left: -0.2em;
+    top: calc((var(--note-leading) * 1em - 1.05em) / 2);
+    left: 0;
     display: none;
-    width: 1.575em;
-    height: 1.575em;
+    width: 1.05em;
+    height: 1.05em;
     overflow: visible;
     pointer-events: none;
 
     path {
       fill: none;
       stroke: var(--accent);
-      stroke-width: 2.6;
+      stroke-width: 3.4;
       stroke-linecap: round;
       stroke-linejoin: round;
       stroke-dasharray: 1;
