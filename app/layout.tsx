@@ -1,12 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Source_Serif_4 } from "next/font/google";
+import { archivo, impactLabel } from "@/app/fonts/fonts";
 import { KeyboardFocus } from "@/components/KeyboardFocus";
 import { PageSettings } from "@/components/PageSettings";
 import { ServiceWorker } from "@/components/ServiceWorker";
 import { SETTINGS_SCRIPT, THEME_COLORS } from "@/lib/settings";
 import "@/styles/globals.scss";
 
-// The sans is the system's own (styles/globals.scss); the serif and the mono
+// The interface speaks Archivo, the name is on label tape (app/fonts). The
+// note's sans is the system's own (styles/globals.scss); its serif and mono
 // load only if chosen.
 const serif = Source_Serif_4({
   preload: false,
@@ -49,7 +51,12 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      className={`${serif.variable} ${mono.variable}`}
+      className={[
+        archivo.variable,
+        impactLabel.variable,
+        serif.variable,
+        mono.variable,
+      ].join(" ")}
       lang="fr"
       suppressHydrationWarning
       // Never offered for translation: a translation sends the page's text,

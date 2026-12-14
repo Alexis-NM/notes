@@ -18,7 +18,9 @@ $text-xs: 0.75rem;
 $text-sm: 0.875rem;
 $text-base: 1rem;
 
-$radius: 2px;
+// Square corners, as on ondes.dev; only the label tape keeps its 2px.
+$radius: 0;
+$radius-tape: 2px;
 
 // The sidebar's width on a computer.
 $sidebar-width: 17rem;

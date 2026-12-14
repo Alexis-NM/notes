@@ -20,8 +20,12 @@
   font-size: $text-sm;
 }
 
+// Nothing there: said in pencil marker, as ondes.dev writes what is not
+// there yet.
 .none {
+  @include marker;
   margin-top: $space-8;
+  font-size: 1.125rem;
 }
 
 .list {

@@ -11,7 +11,7 @@ export function Protections({
 }) {
   return (
     <section className={styles.section}>
-      <h2 className={styles.heading}>Protections</h2>
+      <h2 className={styles.heading}>protections</h2>
       <dl className={styles.facts}>
         <dt>Chiffrement</dt>
         <dd>

@@ -24,7 +24,7 @@
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom)
     env(safe-area-inset-left);
   background: var(--bg);
-  border-right: 1px solid var(--rule);
+  border-right: 1px solid var(--fg);
   transform: translateX(-100%);
   visibility: hidden;
   transition:

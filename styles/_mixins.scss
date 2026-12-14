@@ -13,6 +13,15 @@
   }
 }
 
+// A phone turned on its side: a touch screen with little height, which the
+// keyboard halves again. The note gets all of it: the bar scrolls away with
+// the page, and the space above the note shrinks.
+@mixin landscape-phone {
+  @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+    @content;
+  }
+}
+
 // On a touch screen, a control is at least 44px: phones are a main device.
 @mixin coarse($square: false) {
   @media (pointer: coarse) {
@@ -71,7 +80,8 @@
   @include coarse;
 }
 
-// A plain button with a 1px rule: the actions that are asked for.
+// A plain button with a 1px rule: the actions that are asked for. As on
+// ondes.dev, it turns to ink under the hand, and gives a pixel when pressed.
 @mixin ruled-button {
   display: inline-flex;
   align-items: center;
@@ -86,39 +96,58 @@
   font-size: tokens.$text-sm;
   font-weight: 500;
   cursor: pointer;
-
-  @media (hover: hover) {
-    &:hover {
-      background: var(--hover);
-    }
-  }
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
 
   &:disabled {
     opacity: 0.5;
     cursor: default;
   }
 
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background: var(--fg);
+      color: var(--bg);
+    }
+  }
+
+  &:active:not(:disabled) {
+    translate: 0 1px;
+  }
+
   @include coarse;
 }
 
-// The one filled button of a form.
+// The one filled button of a form: the ruled one inked, turning to paper
+// under the hand.
 @mixin solid-button {
   @include ruled-button;
   background: var(--fg);
   color: var(--bg);
 
   @media (hover: hover) {
-    &:hover {
-      background: var(--fg);
-      opacity: 0.85;
+    &:hover:not(:disabled) {
+      background: var(--bg);
+      color: var(--fg);
     }
   }
 }
 
-// Floating paper: menus, dialogs, the link bubble.
+// The marker of ondes.dev: the headings and hints of the private space. Its
+// face is loaded there only (app/notes/layout.tsx), so it is read where it
+// is used, not from :root.
+@mixin marker {
+  font-family: var(--font-permanent-marker), var(--font-archivo), sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+// Floating paper: menus, dialogs, the link bubble. A black rule, as every
+// sheet of ondes.dev has.
 @mixin paper {
   background: var(--bg);
-  border: 1px solid var(--rule);
+  border: 1px solid var(--fg);
   border-radius: tokens.$radius;
   box-shadow: var(--shadow);
   color: var(--fg);

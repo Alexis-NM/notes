@@ -21,9 +21,11 @@
   gap: $space-4;
 }
 
+// In marker, as the sidebar's headings.
 .heading {
-  font-size: $text-base;
-  font-weight: 600;
+  @include marker;
+  font-size: 1.375rem;
+  line-height: 1.2;
 }
 
 .lead {

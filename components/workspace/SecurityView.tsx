@@ -72,7 +72,7 @@ export function SecurityView({
       <PageBar title={<h1>Sécurité</h1>} />
       <main aria-busy={state === null} className={styles.main}>
         <section className={styles.section}>
-          <h2 className={styles.heading}>Appareils connectés</h2>
+          <h2 className={styles.heading}>appareils connectés</h2>
           <p className={styles.lead}>
             Une session dure 30 jours après sa dernière utilisation, 90 jours au
             plus. Un appareil perdu se déconnecte d'ici.

@@ -1,0 +1,7 @@
+Polices de ondes.dev, servies par le site lui-même.
+
+Archivo (archivo-latin.woff2) : SIL Open Font License 1.1, copyright The Archivo Project Authors (Omnibus-Type), https://openfontlicense.org. Fichier latin de Google Fonts, tel quel.
+
+Permanent Marker (permanent-marker-latin.woff2) : Apache License 2.0, copyright Font Diner, https://www.apache.org/licenses/LICENSE-2.0. Fichier latin de Google Fonts, tel quel.
+
+Impact Label Reversed (impact-label-capitals.ttf) : copyright Tension Type, sous la licence jointe (Impact-Label-Licence.txt). Réduite aux capitales latines pour l'intégrer à des pages web, comme la licence le permet ; toujours un TTF, avec son copyright.
