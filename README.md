@@ -71,7 +71,6 @@ git, modèle dans [`env.example`](env.example)).
 
 ## Mise en ligne
 
-Comme backlog.ondes.dev :
 
 1. **Dépôt** : GitHub, public (`main` pour la production, `dev` pour
    développer). Aucun secret n'y entre : ils vivent dans Vercel.
@@ -90,7 +89,7 @@ Comme backlog.ondes.dev :
    `.env.production.local`.
 6. **Domaine** : Vercel → Settings → Domains → `notes.ondes.dev` ; chez
    Cloudflare, un enregistrement `CNAME notes → cname.vercel-dns.com`, en
-   « DNS only » (nuage gris), comme pour backlog. Vercel fournit le certificat.
+   « DNS only » (nuage gris). Vercel fournit le certificat.
 7. **PWA** : sur iPhone, Safari → Partager → « Sur l'écran d'accueil » ; sur
    Mac, Safari → Fichier → « Ajouter au Dock », ou Chrome → Installer.
 
@@ -176,12 +175,15 @@ filet, `**gras**`, `*italique*`, `` `code` ``, `~~barré~~`,
 `[texte](https://…)`. Le Markdown collé s'affiche mis en forme ; le texte copié
 sort en Markdown. Une adresse collée sur une sélection en fait un lien.
 
-Comme dans Notion, `:` suivi d'un mot (`:pain`, `:coeur`, `:fire`) propose des
-emojis : les flèches choisissent, Entrée ou Tab l'insère, Échap ferme la liste.
-Un emoji au début du titre devient l'icône de la note, dans la barre latérale
-et au-dessus du titre : « Ajouter une icône » apparaît au survol du titre (sur
-téléphone, dans le menu ⋯ de la note), et un clic sur l'icône la change ou la
-retire.
+`/` au début d'une ligne propose les blocs (titres, listes, tâches, citation,
+code, séparateur, tableau), avec le Markdown qui les tape ; `:` suivi d'un mot
+(`:pain`, `:coeur`, `:fire`) propose des emojis. Les flèches choisissent, Entrée
+ou Tab prend, Échap ferme la liste. Sur du texte sélectionné, une barre propose
+gras, italique, barré, code et lien ; taper `*`, `**`, `~` ou `` ` `` sur la
+sélection la met en forme aussi.
+Un emoji au début du titre devient l'icône de la note, dans la barre latérale :
+« Ajouter une icône » apparaît au survol du titre (sur téléphone, dans le menu ⋯
+de la note), et un clic sur l'icône la change ou la retire.
 
 | Touches | Effet |
 |---|---|
