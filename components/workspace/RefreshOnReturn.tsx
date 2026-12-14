@@ -10,7 +10,7 @@ const MIN_AWAY_MS = 2000;
  * Reads the page again when coming back to it (the PWA reopened, the tab or
  * the window brought back): a note or a folder changed on another device
  * shows. One read per return; no polling, which would keep the database
- * awake. From backlog.ondes.dev.
+ * awake.
  */
 export function RefreshOnReturn() {
   const router = useRouter();

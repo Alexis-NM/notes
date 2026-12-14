@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import styles from "./Label.module.scss";
 
 /**
- * The label tape of ondes.dev (its components/Etiquette.tsx), for the name
+ * The label tape of ondes.dev, for the name
  * of the tool and nothing else: white letters on black tape, in capitals,
  * on one line. The text stays as written for screen readers.
  */

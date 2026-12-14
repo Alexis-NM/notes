@@ -174,8 +174,8 @@ export const isEmoji = (grapheme: string) =>
   );
 
 /**
- * An emoji at the start of a title is the note's icon, as a page's in
- * Notion: shown apart from the rest, its name.
+ * An emoji at the start of a title is the note's icon: shown apart from
+ * the rest, its name.
  */
 export function splitIcon(title: string): {
   icon: string | null;

@@ -79,8 +79,8 @@ describe("base32", () => {
 
 describe("otpauthUri", () => {
   test("names the account and the issuer", () => {
-    const uri = otpauthUri("ABC", "alexis", "notes.ondes.dev");
-    expect(uri).toStartWith("otpauth://totp/notes.ondes.dev%3Aalexis?");
+    const uri = otpauthUri("ABC", "owner", "notes.ondes.dev");
+    expect(uri).toStartWith("otpauth://totp/notes.ondes.dev%3Aowner?");
     expect(new URL(uri).searchParams.get("secret")).toBe("ABC");
     expect(new URL(uri).searchParams.get("issuer")).toBe("notes.ondes.dev");
   });

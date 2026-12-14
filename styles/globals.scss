@@ -1,6 +1,6 @@
 @use "index" as *;
 
-// Colors: those of ondes.dev (DESIGN.md of ../ondes), its white paper and
+// Colors: those of ondes.dev, its white paper and
 // black ink, its electric blue for what points (links, focus, caret) and its
 // highlighter for the selection; at night, the same workshop with the
 // lights off. --muted is the pencil grey of what is secondary: 5.3:1 on
@@ -18,8 +18,8 @@
   --hover: rgb(10 10 10 / 0.05);
   --scrim: rgb(10 10 10 / 0.28);
   --shadow: 0 18px 26px -18px rgb(10 10 10 / 0.6);
-  --ruban: #0a0a0a;
-  --lettre: #fff;
+  --tape: #0a0a0a;
+  --tape-ink: #fff;
   color-scheme: light;
 }
 
@@ -34,8 +34,8 @@
   --hover: rgb(235 235 235 / 0.07);
   --scrim: rgb(0 0 0 / 0.55);
   --shadow: 0 18px 28px -16px rgb(0 0 0 / 0.95);
-  --ruban: #000;
-  --lettre: #f4f4f4;
+  --tape: #000;
+  --tape-ink: #f4f4f4;
   color-scheme: dark;
 }
 
@@ -57,8 +57,8 @@
 
 // The faces. The interface speaks Archivo, ondes.dev's; the name of the tool
 // is on its label tape, the headings and hints of the private space in its
-// marker (app/fonts). The note's sans is the system's own, as Notion's
-// default: San Francisco on Apple devices, Segoe UI on Windows, Roboto on
+// marker (app/fonts). The note's sans is the system's own: San Francisco
+// on Apple devices, Segoe UI on Windows, Roboto on
 // Android, nothing to load.
 :root {
   --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -72,8 +72,7 @@
 // and `data-size`). Smaller on phones. The measure is in em for the
 // proportional faces, whose digits (ch) are much wider than their letters:
 // 32em make about 68 letters a line; in ch for the mono, where it is exact.
-// Wider on a computer, as wide as Notion's page there: 40em, about 85
-// letters.
+// Wider on a computer: 40em, about 85 letters.
 :root {
   --note-font: var(--font-sans), system-ui, sans-serif;
   --note-leading: 1.65;

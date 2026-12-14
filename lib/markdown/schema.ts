@@ -238,7 +238,8 @@ const marks: Record<string, MarkSpec> = {
   strong: {
     parseDOM: [
       { tag: "strong" },
-      // Google Docs wraps everything in <b style="font-weight: normal">.
+      // A <b> whose style sets the weight back to normal is not bold (some
+      // editors wrap a whole paste in one).
       {
         tag: "b",
         getAttrs: (dom) => dom.style.fontWeight !== "normal" && null,

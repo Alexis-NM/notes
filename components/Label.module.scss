@@ -1,13 +1,13 @@
 @use "styles" as *;
 
 // The tape of ondes.dev's label maker, at a bar's size: its tape and its
-// letters keep their colors at night (--ruban, --lettre).
+// letters keep their colors at night (--tape, --tape-ink).
 .label {
   display: inline-block;
   padding: 0.22em 0.5em 0.16em;
-  background: var(--ruban);
+  background: var(--tape);
   border-radius: $radius-tape;
-  color: var(--lettre);
+  color: var(--tape-ink);
   font-family: var(--font-tape);
   font-size: 0.9375rem;
   font-weight: 400;

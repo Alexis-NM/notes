@@ -36,9 +36,9 @@ function turn() {
 }
 
 /**
- * The day and night knob of ondes.dev (its components/JourNuit.tsx), the
+ * The day and night knob of ondes.dev, the
  * same drawing, smaller and without its words: two notches, day at twelve
- * o'clock and night at three, like a Braun radio's selector. Its position is
+ * o'clock and night at three, like an old radio's selector. Its position is
  * drawn by the CSS from the theme on <html>, so it is right from the first
  * paint.
  */

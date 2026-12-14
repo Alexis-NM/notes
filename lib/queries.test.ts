@@ -60,11 +60,11 @@ describe.skipIf(!local)("queries, on the local database", () => {
     const folder = newFolder();
     await queries.createFolder(db, {
       id: folder,
-      name: "Santé",
+      name: "Privé",
       parentId: null,
     });
     await queries.saveNote(db, {
-      content: "# Ordonnance\n\nDoliprane, 3 fois par jour.",
+      content: "# Carnet secret\n\nUne phrase à ne jamais lire en clair.",
       folderId: folder,
       id,
       version: 0,
@@ -74,17 +74,17 @@ describe.skipIf(!local)("queries, on the local database", () => {
       await sql`select name from folders where id = ${folder}`;
     for (const value of [row.title, row.content, folderRow.name] as string[]) {
       expect(value).toStartWith("v1.");
-      expect(value).not.toContain("Ordonnance");
-      expect(value).not.toContain("Doliprane");
-      expect(value).not.toContain("Santé");
+      expect(value).not.toContain("Carnet");
+      expect(value).not.toContain("jamais");
+      expect(value).not.toContain("Privé");
     }
     const note = await queries.noteById(db, id);
     expect(note).toMatchObject({
-      content: "# Ordonnance\n\nDoliprane, 3 fois par jour.",
-      title: "Ordonnance",
+      content: "# Carnet secret\n\nUne phrase à ne jamais lire en clair.",
+      title: "Carnet secret",
     });
     const tree = await queries.workspaceTree(db);
-    expect(tree.folders.find((f) => f.id === folder)?.name).toBe("Santé");
+    expect(tree.folders.find((f) => f.id === folder)?.name).toBe("Privé");
   });
 
   test("the database refuses a note in clear", async () => {

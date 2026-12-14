@@ -9,10 +9,10 @@ const where = place.noteContent(id);
 
 describe("seal and unseal", () => {
   test("give the text back, and never show it sealed", () => {
-    const text = "# Santé\n\nRendez-vous chez le médecin, code 4521 ✓";
+    const text = "# Privé\n\nUne note à garder pour soi, code 4521 ✓";
     const sealed = seal(text, where, key);
     expect(isSealed(sealed)).toBe(true);
-    expect(sealed).not.toContain("Santé");
+    expect(sealed).not.toContain("Privé");
     expect(sealed).not.toContain("4521");
     expect(unseal(sealed, where, { current: key })).toBe(text);
   });

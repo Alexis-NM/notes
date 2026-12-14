@@ -210,8 +210,8 @@ export function Workspace({
   return (
     <WorkspaceContext value={value}>
       {/* No spell checking in the private notes: some browsers send what is
-          typed to an online service to check it (Chrome's enhanced spell
-          check, Edge's Microsoft Editor). The editor inherits it. */}
+          typed to an online service to check it. The editor inherits
+          it. */}
       <div className={styles.workspace} spellCheck={false}>
         <aside
           aria-label="Dossiers et notes"
