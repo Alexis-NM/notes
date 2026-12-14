@@ -207,10 +207,15 @@
     }
   }
 
-  // Done: its own line struck through, not the tasks nested under it.
+  // Done: its own line struck through with a broad stroke of blue felt, as
+  // a marker would, the words in pencil under it; not the tasks nested
+  // under it.
   li[data-checked="true"] > :global(.task-text) > p:first-child {
     color: var(--muted);
     text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--accent) 70%, transparent);
+    text-decoration-skip-ink: none;
+    text-decoration-thickness: 0.3em;
   }
 
   // Around the box, as tall as the line: a click anywhere on it checks.
@@ -245,9 +250,9 @@
     cursor: pointer;
   }
 
-  // Done: a tick of blue felt, a little curved as drawn by hand, in the
-  // middle of the box (its square, over it). Drawn when ticked by hand
-  // (setup.ts, ListItemView).
+  // Done: a broad tick of blue felt, a little curved as drawn by hand, from
+  // the middle of the box and a little out of it at the top (its square,
+  // over it). Drawn when ticked by hand (setup.ts, ListItemView).
   :global(.task-tick) {
     position: absolute;
     top: calc((var(--note-leading) * 1em - 1.05em) / 2);
@@ -261,7 +266,7 @@
     path {
       fill: none;
       stroke: var(--accent);
-      stroke-width: 3.4;
+      stroke-width: 4.2;
       stroke-linecap: round;
       stroke-linejoin: round;
       stroke-dasharray: 1;

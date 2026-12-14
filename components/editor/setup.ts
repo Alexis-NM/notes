@@ -708,13 +708,14 @@ class ListItemView implements NodeView {
         box.click();
       }
     });
-    // Done: a tick of blue felt, drawn by hand in the middle of the box.
+    // Done: a broad tick of blue felt, drawn by hand from the middle of the
+    // box, a little out of it at the top.
     const tick = document.createElementNS(SVG, "svg");
     tick.setAttribute("aria-hidden", "true");
     tick.setAttribute("class", "task-tick");
     tick.setAttribute("viewBox", "0 0 24 24");
     const stroke = document.createElementNS(SVG, "path");
-    stroke.setAttribute("d", "M5.5 12.5Q7.6 14.3 9.7 16.9Q13 10.9 18.6 6.6");
+    stroke.setAttribute("d", "M5 11.8Q7.5 14.3 9.9 17.4Q14.8 8.6 23.6 2.6");
     stroke.setAttribute("pathLength", "1");
     tick.append(stroke);
     holder.append(box, tick);
