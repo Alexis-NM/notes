@@ -6,6 +6,7 @@ import {
   baseKeymap,
   chainCommands,
   exitCode,
+  joinTextblockBackward,
   setBlockType,
   toggleMark,
 } from "prosemirror-commands";
@@ -390,6 +391,49 @@ const liftItemAtStart: Command = (state, dispatch) => {
   return liftListItem(nodes.list_item)(state, dispatch);
 };
 
+const isList = (node: Node | null): boolean =>
+  node?.type === nodes.bullet_list || node?.type === nodes.ordered_list;
+
+/**
+ * Backspace at the start of a paragraph just after a list: the line joins
+ * the list's last line, as in any text. ProseMirror would put it back in the
+ * list as a new item, which the next Backspace takes out again: an emptied
+ * item could never go.
+ */
+const joinListAbove: Command = (state, dispatch, view) => {
+  const { $head, empty } = state.selection;
+  if (
+    !empty ||
+    $head.parent.type !== nodes.paragraph ||
+    $head.parentOffset !== 0
+  ) {
+    return false;
+  }
+  const index = $head.index(-1);
+  if (!(index > 0 && isList($head.node(-1).child(index - 1)))) {
+    return false;
+  }
+  const lineEnd = $head.after();
+  return joinTextblockBackward(
+    state,
+    dispatch &&
+      ((tr) => {
+        // A list the line had split is one again.
+        const at = tr.mapping.map(lineEnd);
+        const { nodeBefore, nodeAfter } = tr.doc.resolve(at);
+        if (
+          isList(nodeBefore) &&
+          nodeAfter?.type === nodeBefore?.type &&
+          canJoin(tr.doc, at)
+        ) {
+          tr.join(at);
+        }
+        dispatch(tr);
+      }),
+    view,
+  );
+};
+
 /** A task's box, checked or not; outside a task, nothing. */
 const toggleTask: Command = (state, dispatch) => {
   const { $from } = state.selection;
@@ -492,7 +536,12 @@ function keys(onLink: () => void): Record<string, Command> {
   const bindings: Record<string, Command> = {
     "Mod-z": undo,
     "Shift-Mod-z": redo,
-    Backspace: chainCommands(undoInputRule, resetBlockAtStart, liftItemAtStart),
+    Backspace: chainCommands(
+      undoInputRule,
+      resetBlockAtStart,
+      liftItemAtStart,
+      joinListAbove,
+    ),
     "Mod-b": toggleMark(marks.strong),
     "Mod-i": toggleMark(marks.em),
     "Mod-e": toggleMark(marks.code),

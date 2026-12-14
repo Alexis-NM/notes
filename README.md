@@ -193,6 +193,7 @@ de la note), et un clic sur l'icône la change ou la retire.
 | ⇧⌘7, ⇧⌘8, ⇧⌘9 | Liste numérotée, à puces, de tâches |
 | ⌘Entrée | Cocher une tâche ; sortir d'un bloc de code |
 | Tab, ⇧Tab | Imbriquer dans une liste, cellule suivante d'un tableau, retrait dans le code |
+| ⌫ en début de ligne | Un titre redevient texte, un élément sort de sa liste ; une seconde fois, la ligne rejoint celle du dessus |
 | Entrée trois fois | Sortir d'un bloc de code |
 | ⌘⌥N | Nouvelle note |
 | ⌘\ | Afficher ou masquer la barre latérale |
