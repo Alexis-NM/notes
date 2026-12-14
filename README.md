@@ -46,6 +46,7 @@ du navigateur, pour qu'il ne serve pas de vieux fichiers.
 | `bun run migrate` | Applique les migrations SQL en attente |
 | `pbpaste \| bun run --silent hash-password` | Empreinte du mot de passe copié, pour `SITE_PASSWORD_HASH` |
 | `bun run generate-icons` | Redessine les icônes de la PWA |
+| `bun run generate-emoji` | Refait la liste des emojis proposés après « : » (noms d'Unicode, CLDR) |
 | `bun run seal-notes` | Chiffre ce qui serait en clair, change de clé (voir « Sécurité ») |
 | `bun run --silent totp-secret` | Nouveau secret de double authentification |
 
@@ -175,6 +176,13 @@ filet, `**gras**`, `*italique*`, `` `code` ``, `~~barré~~`,
 `[texte](https://…)`. Le Markdown collé s'affiche mis en forme ; le texte copié
 sort en Markdown. Une adresse collée sur une sélection en fait un lien.
 
+Comme dans Notion, `:` suivi d'un mot (`:pain`, `:coeur`, `:fire`) propose des
+emojis : les flèches choisissent, Entrée ou Tab l'insère, Échap ferme la liste.
+Un emoji au début du titre devient l'icône de la note, dans la barre latérale
+et au-dessus du titre : « Ajouter une icône » apparaît au survol du titre (sur
+téléphone, dans le menu ⋯ de la note), et un clic sur l'icône la change ou la
+retire.
+
 | Touches | Effet |
 |---|---|
 | ⌘B, ⌘I, ⌘E, ⇧⌘X | Gras, italique, code, barré |
@@ -195,4 +203,6 @@ fusion en avance rapide : `git merge --ff-only dev`.
 
 ## Licence
 
-MIT, voir [`LICENSE`](LICENSE).
+MIT, voir [`LICENSE`](LICENSE). Les polices de `app/fonts` gardent leurs
+licences ([`app/fonts/LICENCES.txt`](app/fonts/LICENCES.txt)), les noms des
+emojis celle d'Unicode (en tête de `lib/emoji-data.ts`).
