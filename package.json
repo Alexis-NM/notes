@@ -13,6 +13,7 @@
     "test:db": "bun test --env-file=.env.local lib/queries.test.ts",
     "migrate": "bun scripts/migrate.ts",
     "hash-password": "bun scripts/hash-password.ts",
+    "generate-emoji": "bun scripts/generate-emoji.ts",
     "generate-icons": "bun scripts/generate-icons.ts",
     "seal-notes": "bun scripts/seal-notes.ts",
     "totp-secret": "bun scripts/totp-secret.ts"
