@@ -101,6 +101,15 @@
     color: var(--muted);
   }
 
+  // The highlighter, as the selection: yellow under dark ink, day and
+  // night, a little wider than the words and cut cleanly at the line's end.
+  mark {
+    padding: 0 0.12em;
+    background: var(--highlight);
+    color: var(--highlight-ink);
+    box-decoration-break: clone;
+  }
+
   a {
     color: var(--accent);
     text-decoration-thickness: 1px;
@@ -722,6 +731,15 @@
   i {
     font-family: var(--font-serif), Georgia, serif;
     font-style: italic;
+  }
+
+  // The highlighter's button shows its yellow.
+  .swatch {
+    padding: 0 0.2em;
+    background: var(--highlight);
+    color: var(--highlight-ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
   }
 
   // The marks the whole selection has, in ink.

@@ -171,7 +171,7 @@ En cas de besoin :
 Le Markdown tapé se met en forme aussitôt : `# ` à `###### ` pour les titres,
 `- ` ou `1. ` pour une liste, `[ ] ` pour une tâche, `> ` pour une citation,
 `` ``` `` pour du code (`` ```js `` puis Entrée pour un langage), `---` pour un
-filet, `**gras**`, `*italique*`, `` `code` ``, `~~barré~~`,
+filet, `**gras**`, `*italique*`, `` `code` ``, `~~barré~~`, `==surligné==`,
 `[texte](https://…)`. Le Markdown collé s'affiche mis en forme ; le texte copié
 sort en Markdown. Une adresse collée sur une sélection en fait un lien.
 
@@ -179,15 +179,15 @@ sort en Markdown. Une adresse collée sur une sélection en fait un lien.
 code, séparateur, tableau), avec le Markdown qui les tape ; `:` suivi d'un mot
 (`:pain`, `:coeur`, `:fire`) propose des emojis. Les flèches choisissent, Entrée
 ou Tab prend, Échap ferme la liste. Sur du texte sélectionné, une barre propose
-gras, italique, barré, code et lien ; taper `*`, `**`, `~` ou `` ` `` sur la
-sélection la met en forme aussi.
+gras, italique, barré, surligné, code et lien ; taper `*`, `**`, `~`, `=` ou
+`` ` `` sur la sélection la met en forme aussi.
 Un emoji au début du titre devient l'icône de la note, dans la barre latérale :
 « Ajouter une icône » apparaît au survol du titre (sur téléphone, dans le menu ⋯
 de la note), et un clic sur l'icône la change ou la retire.
 
 | Touches | Effet |
 |---|---|
-| ⌘B, ⌘I, ⌘E, ⇧⌘X | Gras, italique, code, barré |
+| ⌘B, ⌘I, ⌘E, ⇧⌘X, ⇧⌘H | Gras, italique, code, barré, surligné |
 | ⌘K | Lien sur la sélection ; ailleurs, la recherche dans les notes |
 | ⌘⌥1 à ⌘⌥3, ⌘⌥0 | Titre 1 à 3, paragraphe |
 | ⇧⌘7, ⇧⌘8, ⇧⌘9 | Liste numérotée, à puces, de tâches |

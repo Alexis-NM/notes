@@ -238,6 +238,10 @@ const markdownShortcuts = inputRules({
       marks.strike,
     ),
     markRule(
+      /(?:^|[^=])(?<full>==(?<text>[^=\s](?:[^=]*[^=\s])?)==)$/,
+      marks.highlight,
+    ),
+    markRule(
       /(?<full>\[(?<text>[^\]]+)\]\((?<href>[^)\s]+)\))$/,
       marks.link,
       ({ href }) => (isSafeHref(href) ? { href } : null),
@@ -248,7 +252,8 @@ const markdownShortcuts = inputRules({
 /**
  * A delimiter typed over a selection marks it, as it would around the
  * words in Markdown, rather than replacing it: `*` or `_` italic, a second
- * one bold, a third both; `~` struck; `` ` `` code. Pasted text gets its
+ * one bold, a third both; `~` struck; `=` highlighted; `` ` `` code.
+ * Pasted text gets its
  * Markdown this way, without retyping it.
  */
 const markSelection = new Plugin({
@@ -278,6 +283,8 @@ const markSelection = new Plugin({
         }
       } else if (text === "~") {
         tr.addMark(from, to, marks.strike.create());
+      } else if (text === "=") {
+        tr.addMark(from, to, marks.highlight.create());
       } else if (text === "`") {
         tr.addMark(from, to, marks.code.create());
       } else {
@@ -491,6 +498,7 @@ function keys(onLink: () => void): Record<string, Command> {
     "Mod-e": toggleMark(marks.code),
     "Shift-Mod-x": toggleMark(marks.strike),
     "Shift-Mod-s": toggleMark(marks.strike),
+    "Shift-Mod-h": toggleMark(marks.highlight),
     // A link for the selection, or the link under the cursor; otherwise
     // the key is left to the page (the search, in the private notes).
     "Mod-k": (state, dispatch) => {
@@ -1193,6 +1201,7 @@ const FORMATS = () => [
   marks.strong,
   marks.em,
   marks.strike,
+  marks.highlight,
   marks.code,
   marks.link,
 ];

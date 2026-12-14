@@ -136,6 +136,7 @@ export function plainLine(line: string): string {
       .replace(/\*(?=\S)(.+?)(?<=\S)\*/g, "$1")
       .replace(/(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)/g, "$1")
       .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1")
+      .replace(/==(?=\S)(.+?)(?<=\S)==/g, "$1")
       .replace(/[-]/g, (char) =>
         String.fromCharCode(char.charCodeAt(0) - HIDDEN),
       )

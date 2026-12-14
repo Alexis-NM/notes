@@ -222,6 +222,13 @@ const nodes: Record<string, NodeSpec> = {
 // The order counts: a mark listed first wraps those after it, in the DOM as
 // in Markdown.
 const marks: Record<string, MarkSpec> = {
+  // The highlighter, `==text==`, the yellow of the selection: first, as a
+  // stroke of highlighter goes over bold or italic words alike.
+  highlight: {
+    parseDOM: [{ tag: "mark" }],
+    toDOM: () => ["mark", 0],
+  },
+
   em: {
     parseDOM: [
       { tag: "i" },

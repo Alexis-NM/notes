@@ -25,6 +25,7 @@ function cellText(cell: Node): string {
         null,
         schema.nodes.paragraph.create(null, cell.content),
       ),
+      OPTIONS,
     )
     .replace(/\\?\n/g, " ")
     .replace(/\|/g, "\\|")
@@ -99,12 +100,28 @@ const serializer: MarkdownSerializer = new MarkdownSerializer(
       mixable: true,
       expelEnclosingWhitespace: true,
     },
+    highlight: {
+      open: "==",
+      close: "==",
+      mixable: true,
+      expelEnclosingWhitespace: true,
+    },
   },
 );
 
+/**
+ * What the serializer writes besides its own escapes: a "==" of the text
+ * that could open or close a highlight (against a word on either side) has
+ * its first "=" escaped; "a == b" stays as it is.
+ */
+const OPTIONS = {
+  escapeExtraCharacters: /(?<=\S)=(?==)|=(?==\S)/g,
+  tightLists: true,
+};
+
 /** A document as the Markdown stored for the note, without trailing blank lines. */
 export function serializeMarkdown(doc: Node): string {
-  return serializer.serialize(doc, { tightLists: true }).replace(/\s+$/, "");
+  return serializer.serialize(doc, OPTIONS).replace(/\s+$/, "");
 }
 
 /**

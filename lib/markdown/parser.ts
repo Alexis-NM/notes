@@ -1,6 +1,8 @@
 import markdownIt, {
+  type Delimiter,
   type MarkdownIt,
   type StateCore,
+  type StateInline,
   type Token,
 } from "markdown-it";
 import { MarkdownParser } from "prosemirror-markdown";
@@ -37,14 +39,101 @@ function taskLists(markdown: MarkdownIt) {
   });
 }
 
+const EQUALS = 0x3d;
+
 /**
- * CommonMark with GitHub's tables, strikethrough and task lists. No HTML:
+ * `==text==`, the highlighter: its delimiters are paired as markdown-it
+ * pairs those of ~~strikethrough~~ (its rules_inline/strikethrough), then
+ * become mark tokens.
+ */
+function highlights(markdown: MarkdownIt) {
+  markdown.inline.ruler.before("emphasis", "highlight", (state, silent) => {
+    const start = state.pos;
+    if (silent || state.src.charCodeAt(start) !== EQUALS) {
+      return false;
+    }
+    const scanned = state.scanDelims(start, true);
+    let length = scanned.length;
+    if (length < 2) {
+      return false;
+    }
+    if (length % 2) {
+      state.push("text", "", 0).content = "=";
+      length--;
+    }
+    for (let i = 0; i < length; i += 2) {
+      state.push("text", "", 0).content = "==";
+      state.delimiters.push({
+        close: scanned.can_close,
+        end: -1,
+        length: 0,
+        marker: EQUALS,
+        open: scanned.can_open,
+        token: state.tokens.length - 1,
+      } as Delimiter);
+    }
+    state.pos += scanned.length;
+    return true;
+  });
+
+  const pair = (state: StateInline, delimiters: Delimiter[]) => {
+    const lone: number[] = [];
+    for (const opening of delimiters) {
+      if (opening.marker !== EQUALS || opening.end === -1) {
+        continue;
+      }
+      const closing = delimiters[opening.end];
+      Object.assign(state.tokens[opening.token], {
+        content: "",
+        markup: "==",
+        nesting: 1,
+        tag: "mark",
+        type: "mark_open",
+      });
+      Object.assign(state.tokens[closing.token], {
+        content: "",
+        markup: "==",
+        nesting: -1,
+        tag: "mark",
+        type: "mark_close",
+      });
+      const before = state.tokens[closing.token - 1];
+      if (before.type === "text" && before.content === "=") {
+        lone.push(closing.token - 1);
+      }
+    }
+    // An odd run, "===", leaves one "=" at its start: after the closings.
+    for (let i = lone.pop(); i !== undefined; i = lone.pop()) {
+      let j = i + 1;
+      while (j < state.tokens.length && state.tokens[j].type === "mark_close") {
+        j++;
+      }
+      j--;
+      if (i !== j) {
+        [state.tokens[i], state.tokens[j]] = [state.tokens[j], state.tokens[i]];
+      }
+    }
+  };
+
+  markdown.inline.ruler2.before("emphasis", "highlight", (state) => {
+    pair(state, state.delimiters);
+    for (const meta of state.tokens_meta) {
+      if (meta?.delimiters) {
+        pair(state, meta.delimiters);
+      }
+    }
+  });
+}
+
+/**
+ * CommonMark with GitHub's tables, strikethrough and task lists, and the
+ * highlighter's `==text==`. No HTML:
  * tags show as text. Web and mail addresses become links, but not bare
  * domain names ("node.js").
  */
-const markdown = markdownIt("default", { html: false, linkify: true }).use(
-  taskLists,
-);
+const markdown = markdownIt("default", { html: false, linkify: true })
+  .use(taskLists)
+  .use(highlights);
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
 
 /** Whether a list holds no blank line between its items (from prosemirror-markdown). */
@@ -108,6 +197,7 @@ const parser = new MarkdownParser(schema, markdown, {
   em: { mark: "em" },
   strong: { mark: "strong" },
   s: { mark: "strike" },
+  mark: { mark: "highlight" },
   link: {
     mark: "link",
     getAttrs: (token) => ({
@@ -140,7 +230,7 @@ export function looksLikeMarkdown(text: string): boolean {
       text,
     ) ||
     /^ {0,3}([-*_])( *\1){2,} *$/m.test(text) ||
-    /\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|`[^`\n]+`|!?\[[^\]\n]*\]\([^)\s]+\)/.test(
+    /\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|==[^=\n]+==|`[^`\n]+`|!?\[[^\]\n]*\]\([^)\s]+\)/.test(
       text,
     )
   );

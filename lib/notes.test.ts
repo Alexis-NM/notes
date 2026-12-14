@@ -108,6 +108,7 @@ describe("titleOf", () => {
     expect(titleOf("![alt text](pic.png)")).toBe("alt text");
     expect(titleOf("| a | b |\n|---|---|\n| 1 | 2 |")).toBe("a · b");
     expect(titleOf("~~gone~~ here")).toBe("gone here");
+    expect(titleOf("==Courses== du jour")).toBe("Courses du jour");
     expect(titleOf("\\# not a heading")).toBe("# not a heading");
   });
 

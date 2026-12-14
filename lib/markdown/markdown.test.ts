@@ -148,6 +148,37 @@ describe("fragmentToMarkdown", () => {
   });
 });
 
+describe("the highlighter", () => {
+  test("reads ==text== as highlighted, and writes it back", () => {
+    const doc = parseMarkdown(
+      "Un ==mot surligné== ici, et ==**gras** aussi==.",
+    );
+    const marked: string[] = [];
+    doc.descendants((node) => {
+      if (node.isText && schema.marks.highlight.isInSet(node.marks)) {
+        marked.push(node.text ?? "");
+      }
+    });
+    expect(marked).toEqual(["mot surligné", "gras", " aussi"]);
+    expect(roundTrip("Un ==mot surligné== ici, et ==**gras** aussi==.")).toBe(
+      "Un ==mot surligné== ici, et ==**gras** aussi==.",
+    );
+  });
+
+  test("leaves equal signs that are not a pair alone", () => {
+    expect(roundTrip("si a == b, alors b == a")).toBe(
+      "si a == b, alors b == a",
+    );
+    const literal = schema.topNodeType.create(
+      null,
+      schema.nodes.paragraph.create(null, schema.text("a==b==c")),
+    );
+    const written = serializeMarkdown(literal);
+    expect(written).toBe("a\\==b\\==c");
+    expect(parseMarkdown(written).textContent).toBe("a==b==c");
+  });
+});
+
 describe("looksLikeMarkdown", () => {
   test("recognizes Markdown", () => {
     for (const text of [
@@ -161,6 +192,7 @@ describe("looksLikeMarkdown", () => {
       "---",
       "Some **bold** here",
       "Some `code` here",
+      "Some ==highlighted== words",
       "A [link](https://example.com)",
     ]) {
       expect(looksLikeMarkdown(text)).toBe(true);

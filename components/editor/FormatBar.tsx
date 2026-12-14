@@ -18,12 +18,18 @@ const BUTTONS: {
   { content: <b>B</b>, key: "⌘B", label: "Gras", mark: "strong" },
   { content: <i>I</i>, key: "⌘I", label: "Italique", mark: "em" },
   { content: <s>S</s>, key: "⇧⌘X", label: "Barré", mark: "strike" },
+  {
+    content: <span className={styles.swatch}>ab</span>,
+    key: "⇧⌘H",
+    label: "Surligner",
+    mark: "highlight",
+  },
   { content: <Icon name="code" />, key: "⌘E", label: "Code", mark: "code" },
   { content: <Icon name="link" />, key: "⌘K", label: "Lien", mark: "link" },
 ];
 
 /**
- * Over the text selected: bold, italic, struck, code, link,
+ * Over the text selected: bold, italic, struck, highlighted, code, link,
  * each lit while the whole selection has it. Under the selection on a touch
  * screen, where the phone shows its own menu above. The text keeps the
  * focus.
