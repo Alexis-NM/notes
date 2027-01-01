@@ -30,7 +30,9 @@ Le service worker n'existe qu'en production (`bun start`) ; `bun dev` le retire
 du navigateur, pour qu'il ne serve pas de vieux fichiers.
 
 `docker compose stop` arrête la base locale sans perdre ses données ;
-`docker compose down -v` la supprime.
+`docker compose down -v` la supprime. Elle et `bun dev` ne répondent qu'à cet
+ordinateur ; `bun dev --hostname 0.0.0.0` ouvre la page au réseau, le temps d'un
+essai.
 
 ## Commandes
 
@@ -47,7 +49,7 @@ du navigateur, pour qu'il ne serve pas de vieux fichiers.
 | `pbpaste \| bun run --silent hash-password` | Empreinte du mot de passe copié, pour `SITE_PASSWORD_HASH` |
 | `bun run generate-icons` | Redessine les icônes de la PWA |
 | `bun run generate-emoji` | Refait la liste des emojis proposés après « : » (noms d'Unicode, CLDR) |
-| `bun run seal-notes` | Chiffre ce qui serait en clair, change de clé (voir « Sécurité ») |
+| `bun run seal-notes` | Chiffre ce qui serait en clair, change de clé (marche à suivre dans « Sécurité ») |
 | `bun run --silent totp-secret` | Nouveau secret de double authentification |
 
 ## Variables d'environnement
@@ -86,7 +88,8 @@ git, modèle dans [`env.example`](env.example)).
 5. **Schéma** : `bunx vercel env pull .env.production.local --environment=production`,
    puis `(set -a; source .env.production.local; bun run migrate)` (les
    variables déjà posées l'emportent sur `.env.local`), puis supprimer
-   `.env.production.local`.
+   `.env.production.local`. Une version qui apporte une migration se met en
+   ligne de même : la base d'abord, puis le code.
 6. **Domaine** : Vercel → Settings → Domains → `notes.ondes.dev` ; chez
    Cloudflare, un enregistrement `CNAME notes → cname.vercel-dns.com`, en
    « DNS only » (nuage gris). Vercel fournit le certificat.
@@ -123,7 +126,8 @@ en aucun cas. Ce qui les protège :
   orthographique dans l'espace privé, ni traduction : certains navigateurs
   envoient le texte à un service en ligne.
 - **Dans la page** : aucune requête hors du site (CSP), pas même une image
-  distante, montrée en lien à ouvrir ; pas d'affichage dans un cadre ; HSTS.
+  distante, montrée en lien à ouvrir, ni l'aperçu d'un lien, qui ne montre que
+  son adresse ; pas d'affichage dans un cadre ; HSTS.
   Les mots cherchés passent dans le corps de la requête, jamais dans
   l'adresse.
 - **Journaux** : aucune note ni argument d'action n'y entre ; une erreur de base
@@ -132,7 +136,12 @@ en aucun cas. Ce qui les protège :
   bloqués par Bun, sauf ceux de `trustedDependencies`. Les alertes Dependabot
   couvrent tous les paquets : GitHub lit `package.json` mais pas `bun.lock`,
   alors à chaque envoi sur `main`, `.github/workflows/dependencies.yml` lui en
-  transmet la liste complète (`scripts/submit-dependencies.ts`).
+  transmet la liste complète (`scripts/submit-dependencies.ts`). Une faille
+  annoncée chez un paquet peut mettre des semaines à y arriver, comme à
+  `bun audit` : lire aussi les notes de version, celles de Next.js surtout.
+- **Corbeille** : une note y reste 30 jours, puis ne se voit plus nulle part ;
+  elle est effacée de la base au passage suivant (une note jetée, ou supprimée
+  pour de bon).
 
 À faire une fois en ligne :
 
@@ -163,7 +172,7 @@ En cas de besoin :
 | Téléphone perdu ou volé | Depuis un autre appareil : Sécurité et appareils → Déconnecter. Sans autre appareil : changer `SESSION_SECRET` dans Vercel et redéployer (tout est déconnecté) |
 | Mot de passe exposé | Nouveau mot de passe, nouvelle empreinte dans `SITE_PASSWORD_HASH`, redéployer, puis « Déconnecter tous les autres appareils » |
 | Appli d'authentification perdue | `bun run --silent totp-secret`, nouveau `SITE_TOTP_SECRET` dans Vercel, redéployer |
-| Clé `NOTES_KEY` exposée | Nouvelle clé dans `NOTES_KEY`, l'ancienne dans `NOTES_KEY_PREVIOUS` (Vercel et local), `bun run seal-notes` contre la production, puis retirer `NOTES_KEY_PREVIOUS` et redéployer. Les copies chiffrées avec l'ancienne clé restent dans l'historique de Neon (fenêtre de restauration), ses branches et toute sauvegarde : supprimer les branches et sauvegardes, réduire la fenêtre ou attendre qu'elle soit passée |
+| Clé `NOTES_KEY` exposée | Dans cet ordre, sans en sauter : 1. dans Vercel, la nouvelle clé dans `NOTES_KEY`, l'ancienne dans `NOTES_KEY_PREVIOUS` ; 2. **redéployer** : le site lit alors les deux et n'écrit plus qu'avec la nouvelle ; 3. `bun run seal-notes` contre la production, puis une seconde fois, qui doit répondre « Everything was already sealed. » ; 4. retirer `NOTES_KEY_PREVIOUS`, redéployer, ouvrir quelques notes ; 5. alors seulement, jeter l'ancienne clé. Sans l'étape 2, le site écrirait encore avec l'ancienne, et ces notes ne s'ouvriraient plus une fois celle-ci retirée. Les copies chiffrées avec l'ancienne clé restent dans l'historique de Neon (fenêtre de restauration), ses branches et toute sauvegarde : supprimer les branches et sauvegardes, réduire la fenêtre ou attendre qu'elle soit passée |
 | « Trop d'essais » à la connexion | Attendre un quart d'heure. Si cela dure, quelqu'un connaît peut-être le mot de passe : le changer d'abord (ligne « Mot de passe exposé »), puis vider les essais depuis la console SQL de Neon : `delete from login_failures;` |
 
 ## Écrire
@@ -171,19 +180,48 @@ En cas de besoin :
 Le Markdown tapé se met en forme aussitôt : `# ` à `###### ` pour les titres,
 `- ` ou `1. ` pour une liste, `[ ] ` pour une tâche, `> ` pour une citation,
 `` ``` `` pour du code (`` ```js `` puis Entrée pour un langage), `---` pour un
-filet, `**gras**`, `*italique*`, `` `code` ``, `~~barré~~`, `==surligné==`,
-`[texte](https://…)`. Le Markdown collé s'affiche mis en forme ; le texte copié
-sort en Markdown. Une adresse collée sur une sélection en fait un lien.
+filet, `| a | b |` puis Entrée pour un tableau, `**gras**`, `*italique*`,
+`` `code` ``, `~~barré~~`, `==surligné==`, `[texte](https://…)`. Le Markdown
+collé s'affiche mis en forme ; le texte copié sort en Markdown. Une adresse collée sur une sélection en fait un lien. Les
+lignes vides restent là où on les laisse.
 
 `/` au début d'une ligne propose les blocs (titres, listes, tâches, citation,
-code, séparateur, tableau), avec le Markdown qui les tape ; `:` suivi d'un mot
-(`:pain`, `:coeur`, `:fire`) propose des emojis. Les flèches choisissent, Entrée
+code, séparateur, tableau, 2 ou 3 colonnes), avec le Markdown qui les tape ;
+`:` suivi d'un mot (`:pain`, `:coeur`, `:fire`) propose des emojis. Les flèches choisissent, Entrée
 ou Tab prend, Échap ferme la liste. Sur du texte sélectionné, une barre propose
 gras, italique, barré, surligné, code et lien ; taper `*`, `**`, `~`, `=` ou
 `` ` `` sur la sélection la met en forme aussi.
 Un emoji au début du titre devient l'icône de la note, dans la barre latérale :
-« Ajouter une icône » apparaît au survol du titre (sur téléphone, dans le menu ⋯
-de la note), et un clic sur l'icône la change ou la retire.
+« Ajouter une icône » apparaît au survol du titre, et un clic sur l'icône la
+change ou la retire.
+
+**Notes liées.** `[[` (ou `@`) suivi de quelques lettres propose les autres notes :
+celle qu'on choisit est liée, sous son titre, qui suit s'il change. Après `[[`, une
+note qui n'existe pas encore se crée à l'intérieur de celle-ci ; `/` propose aussi
+« Note à l'intérieur ». Une note peut ainsi en contenir d'autres, à toute
+profondeur : elles se déplient dans la barre latérale, et celles que le texte ne lie
+pas sont listées dessous. Un clic sur un lien ouvre la note, le survol en montre le
+début ; pour un site, il montre l'adresse, sans rien lui demander.
+
+**La poignée.** À gauche de la ligne survolée (à droite de la ligne en cours, au
+doigt), elle se glisse pour déplacer la ligne, ou la poser à droite d'une autre, en
+colonnes. Un clic propose monter, descendre, dupliquer, supprimer.
+
+**Les tableaux.** Un « + » à droite ajoute une colonne, un « + » dessous une ligne ;
+les poignées du bord insèrent, déplacent, alignent ou suppriment celles qu'on
+survole. Entrée descend d'une cellule.
+
+**En PDF.** « Exporter en PDF », dans le menu ⋯, ouvre l'impression du navigateur :
+la note seule, de jour, pages numérotées, à enregistrer en PDF. Le fichier
+s'appelle « Notes », comme l'onglet (voir « Sécurité »).
+
+**Depuis Notion.** Réglages → « Importer de Notion », sur un ordinateur : choisir le
+dossier d'un export HTML décompressé. Ses pages deviennent des notes, dans un dossier
+« Notion », les unes dans les autres comme là-bas, avec leurs liens ; tout se lit et
+se convertit dans le navigateur (`lib/notion.ts`, `components/workspace/notion/`).
+Restent dans l'export les fichiers joints, les couvertures et les icônes en image ;
+une formule devient du texte. Un import refait, ou repris, n'ajoute rien en double et
+ne touche pas à une note changée depuis.
 
 | Touches | Effet |
 |---|---|
@@ -192,12 +230,15 @@ de la note), et un clic sur l'icône la change ou la retire.
 | ⌘⌥1 à ⌘⌥3, ⌘⌥0 | Titre 1 à 3, paragraphe |
 | ⇧⌘7, ⇧⌘8, ⇧⌘9 | Liste numérotée, à puces, de tâches |
 | ⌘Entrée | Cocher une tâche ; sortir d'un bloc de code |
-| Tab, ⇧Tab | Imbriquer dans une liste, cellule suivante d'un tableau, retrait dans le code |
-| ⌫ en début de ligne | Un titre redevient texte, un élément sort de sa liste ; une seconde fois, la ligne rejoint celle du dessus |
+| Tab, ⇧Tab | Imbriquer dans une liste, cellule suivante d'un tableau, colonne suivante, retrait dans le code |
+| Entrée, ⇧Entrée dans un tableau | Cellule du dessous (une ligne de plus après la dernière), du dessus |
+| ⌥⇧↑, ⌥⇧↓ | Monter ou descendre la ligne |
+| ⌥F10 dans un tableau | Aller à ses outils ; Échap revient au texte |
+| ⌫ en début de ligne | Un titre redevient texte, un élément sort de sa liste ; une seconde fois, la ligne rejoint celle du dessus ; au début d'une colonne, elle rejoint la précédente |
 | Entrée trois fois | Sortir d'un bloc de code |
-| ⌘⌥N | Nouvelle note |
+| ⌘⌥N | Nouvelle note, au même endroit que celle ouverte |
 | ⌘\ | Afficher ou masquer la barre latérale |
-| ⌘-clic | Ouvrir un lien |
+| ⌘-clic | Ouvrir un lien ; une note liée, dans un nouvel onglet |
 
 ## Branches
 
