@@ -10,6 +10,8 @@ export function LoginForm({ twoFactor }: { twoFactor: boolean }) {
   const messages = {
     blocked:
       "Trop d'essais. Réessayez dans un quart d'heure, ou demain si cela dure.",
+    closed:
+      "La connexion est fermée : le secret du code de vérification manque au site (SITE_TOTP_SECRET).",
     // Never which one: no answer tells that the password was right.
     wrong: twoFactor
       ? "Mot de passe ou code incorrect."

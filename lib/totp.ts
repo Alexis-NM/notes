@@ -101,7 +101,15 @@ export function otpauthUri(secret: string, account: string, issuer: string) {
   return `otpauth://totp/${label}?${params}`;
 }
 
-/** The secret of the environment, or null when logging in asks no code. */
+/**
+ * Whether the password alone may open the notes, when no secret is set: where
+ * the app is developed. Not on the site itself, where a secret missing is a
+ * mistake, which would take the second factor away without a word.
+ */
+export const opensWithoutCode = (environment = process.env.NODE_ENV) =>
+  environment !== "production";
+
+/** The secret of the environment, or null without one (see opensWithoutCode). */
 export function totpSecret(): Buffer | null {
   const value = process.env.SITE_TOTP_SECRET;
   if (!value) {

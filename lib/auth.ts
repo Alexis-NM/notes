@@ -1,5 +1,5 @@
 // Login to the private notes: one password, whose scrypt hash is in
-// SITE_PASSWORD_HASH, a code when SITE_TOTP_SECRET is set (lib/totp.ts), and
+// SITE_PASSWORD_HASH, a code made from SITE_TOTP_SECRET (lib/totp.ts), and
 // a session cookie signed with SESSION_SECRET, whose session lives in the
 // database (lib/session.ts). Changing SESSION_SECRET logs every device out.
 // The pure parts live here: proxy.ts and the tests use them without the
@@ -89,6 +89,22 @@ export function checkPassword(password: string): Promise<boolean> {
   }
   return verifyPassword(password, hash);
 }
+
+// ---------------------------------------------------------------------------
+// A failed login
+
+/** What the checks take, and some room. */
+const FAILURE_TURN = 1500;
+
+/**
+ * How long a failed login still waits, after checks that took `spent` ms.
+ * They are not the same whatever was wrong: a right password is noted in the
+ * database, one too long is not even hashed. Every failure is answered at the
+ * end of the same turn, or of a later one when the database was slow, so that
+ * its time says nothing of the password.
+ */
+export const failureWait = (spent: number): number =>
+  Math.max(1, Math.ceil(spent / FAILURE_TURN)) * FAILURE_TURN - spent;
 
 // ---------------------------------------------------------------------------
 // Session cookie: `<expiry in ms>.<token>.<HMAC-SHA256 of both, base64url>`.

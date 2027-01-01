@@ -5,6 +5,7 @@ import {
   hotp,
   matchingStep,
   newSecret,
+  opensWithoutCode,
   otpauthUri,
   stepAt,
 } from "./totp";
@@ -74,6 +75,14 @@ describe("base32", () => {
 
   test("makes 20-byte secrets", () => {
     expect(base32Decode(newSecret()).length).toBe(20);
+  });
+});
+
+describe("without a secret", () => {
+  test("the site stays closed; a computer where it is developed opens", () => {
+    expect(opensWithoutCode("production")).toBe(false);
+    expect(opensWithoutCode("development")).toBe(true);
+    expect(opensWithoutCode("test")).toBe(true);
   });
 });
 

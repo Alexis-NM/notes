@@ -7,6 +7,7 @@ import {
   afterLogin,
   checkPassword,
   clientAddress,
+  failureWait,
   HOME,
   sessionSecret,
 } from "@/lib/auth";
@@ -17,24 +18,28 @@ import {
   takeTotpStep,
 } from "@/lib/db";
 import { startSession } from "@/lib/session";
-import { matchingStep, totpSecret } from "@/lib/totp";
+import { matchingStep, opensWithoutCode, totpSecret } from "@/lib/totp";
 
 export interface LoginState {
-  error: "blocked" | "wrong" | null;
+  /** "closed": the site lacks the secret of the code, and lets no one in. */
+  error: "blocked" | "closed" | "wrong" | null;
 }
 
-/** Slows down guessing, along with scrypt and the count of attempts. */
-const FAILURE_DELAY = 1000;
-
 /**
- * The password, and the code when SITE_TOTP_SECRET is set. Both are checked
- * every time, and a failure never says which one was wrong: no answer tells
- * a guesser that the password was right.
+ * The password and the code. Both are checked every time, and a failure
+ * never says which one was wrong, neither in words nor by how long it takes:
+ * no answer tells a guesser that the password was right. (That ten wrong
+ * codes a day close the login does, in the end: see README.md.)
  */
 export async function login(
   _state: LoginState,
   form: FormData,
 ): Promise<LoginState> {
+  const start = performance.now();
+  const secret = totpSecret();
+  if (secret === null && !opensWithoutCode()) {
+    return { error: "closed" };
+  }
   const address = addressKey(clientAddress(await headers()), sessionSecret());
   // Counted before it is checked, in turn with the others (lib/queries.ts):
   // attempts sent together cannot all slip under the limit.
@@ -44,7 +49,6 @@ export async function login(
   }
   const password = form.get("password");
   const code = form.get("code");
-  const secret = totpSecret();
   const passwordRight =
     typeof password === "string" && (await checkPassword(password));
   // With the right password, only the code is left to guess: few such
@@ -60,7 +64,8 @@ export async function login(
     passwordRight && codeRight && (step === null || (await takeTotpStep(step)));
   if (!allowed) {
     // The attempt stays counted, as a failure.
-    await new Promise((resolve) => setTimeout(resolve, FAILURE_DELAY));
+    const wait = failureWait(performance.now() - start);
+    await new Promise((resolve) => setTimeout(resolve, wait));
     return { error: "wrong" };
   }
   await endLoginAttempt(attempt);

@@ -4,6 +4,7 @@ import {
   afterLogin,
   clientAddress,
   deviceLabel,
+  failureWait,
   HOME,
   hashPassword,
   isFromThisSite,
@@ -59,6 +60,21 @@ describe("hashPassword and verifyPassword", () => {
   test("accept a hash pasted with a line break after it", async () => {
     const hash = await hashPassword("x");
     expect(await verifyPassword("x", `${hash}\n`)).toBe(true);
+  });
+});
+
+describe("failureWait", () => {
+  test("ends every failure at the same time, whatever its checks took", () => {
+    for (const spent of [0, 12, 180, 420.5, 1499, 1500]) {
+      expect(spent + failureWait(spent)).toBe(1500);
+    }
+  });
+
+  test("gives a slow database a whole turn more, never something between", () => {
+    for (const spent of [1500.1, 1900, 2999]) {
+      expect(spent + failureWait(spent)).toBeCloseTo(3000);
+    }
+    expect(failureWait(3000)).toBe(0);
   });
 });
 
