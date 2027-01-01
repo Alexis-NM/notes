@@ -1,0 +1,98 @@
+@use "styles" as *;
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.main {
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+  padding: $space-8 max(#{$space-4}, env(safe-area-inset-right)) $space-12
+    max(#{$space-4}, env(safe-area-inset-left));
+}
+
+.lead,
+.phone {
+  color: var(--muted);
+  font-size: $text-sm;
+}
+
+// Its button opens it.
+.input {
+  @include visually-hidden;
+}
+
+.step {
+  display: grid;
+  justify-items: start;
+  gap: $space-4;
+  margin-top: $space-6;
+}
+
+.button {
+  @include ruled-button;
+}
+
+.go {
+  @include solid-button;
+}
+
+.phone {
+  @media (pointer: fine) {
+    display: none;
+  }
+}
+
+// How far it is: a line of ink, on a line of pencil.
+.progress {
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: var(--rule);
+  border: 0;
+
+  &::-webkit-progress-bar {
+    background: var(--rule);
+  }
+
+  &::-webkit-progress-value {
+    background: var(--fg);
+  }
+
+  &::-moz-progress-bar {
+    background: var(--fg);
+  }
+}
+
+.heading {
+  @include marker;
+  font-size: 1.375rem;
+  line-height: 1.2;
+}
+
+.missing {
+  margin-top: $space-8;
+
+  ul {
+    margin: $space-3 0 0;
+    padding: 0;
+    border-top: 1px solid var(--rule);
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    gap: $space-1;
+    padding: $space-3 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  span {
+    color: var(--muted);
+    font-size: $text-sm;
+    overflow-wrap: anywhere;
+  }
+}

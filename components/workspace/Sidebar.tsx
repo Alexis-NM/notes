@@ -266,6 +266,9 @@ function Folders({ tree }: { tree: Tree }) {
         <Menu align="start" icon="settings" label="Réglages">
           <Preferences />
           <MenuSeparator />
+          <MenuLink href="/notes/import" icon="download" onSelect={closeDrawer}>
+            Importer de Notion
+          </MenuLink>
           <MenuLink href="/notes/security" icon="shield" onSelect={closeDrawer}>
             Sécurité et appareils
           </MenuLink>
