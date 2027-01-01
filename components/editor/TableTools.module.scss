@@ -1,0 +1,113 @@
+@use "styles" as *;
+
+// A row, a column more: the place it would take, in squares.
+.addRow,
+.addColumn {
+  @include vacant(0.625rem);
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background-color: var(--bg);
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  animation: appear 120ms ease-out;
+
+  svg {
+    background: var(--bg);
+    font-size: 0.875rem;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      outline-color: var(--accent);
+      color: var(--accent);
+    }
+  }
+
+  @include screen-only;
+}
+
+.addRow {
+  height: 1.25rem;
+  margin-top: 3px;
+
+  @media (pointer: coarse) {
+    height: 1.75rem;
+  }
+}
+
+.addColumn {
+  width: 1.25rem;
+  margin-left: 3px;
+
+  @media (pointer: coarse) {
+    width: 1.75rem;
+  }
+}
+
+// On the edge of the table, at the row and the column at hand.
+.rowGrip,
+.columnGrip {
+  position: absolute;
+  z-index: 4;
+  translate: -50% -50%;
+  animation: appear 120ms ease-out;
+
+  > button {
+    width: 1.625rem;
+    min-width: 0;
+    height: 0.875rem;
+    min-height: 0;
+    background: var(--bg);
+    border: 1px solid var(--fg);
+    color: var(--fg);
+
+    svg {
+      font-size: 1rem;
+    }
+
+    // Taller for a finger than it looks.
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -0.75rem -0.375rem;
+    }
+
+    @media (pointer: fine) {
+      &::after {
+        inset: -0.125rem;
+      }
+    }
+  }
+
+  @include screen-only;
+}
+
+.rowGrip > button {
+  width: 0.875rem;
+  height: 1.625rem;
+
+  svg {
+    rotate: 90deg;
+  }
+
+  @media (pointer: coarse) {
+    &::after {
+      inset: -0.375rem -0.75rem;
+    }
+  }
+}
+
+// Out of the way of a line being moved.
+:is(.addRow, .addColumn, .rowGrip, .columnGrip):is(:global([data-dragging]) *) {
+  visibility: hidden;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

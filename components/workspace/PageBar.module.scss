@@ -17,6 +17,8 @@
     position: static;
     min-height: 2.75rem;
   }
+
+  @include screen-only;
 }
 
 .toggle {

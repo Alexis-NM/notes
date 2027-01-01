@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { Fragment, type Node } from "prosemirror-model";
 import { looksLikeMarkdown, parseMarkdown } from "./parser";
 import { isSafeHref, isSafeSrc, schema } from "./schema";
-import { fragmentToMarkdown, serializeMarkdown } from "./serializer";
+import {
+  fragmentToMarkdown,
+  serializeMarkdown,
+  trimMarkdown,
+} from "./serializer";
 
 const roundTrip = (markdown: string) =>
   serializeMarkdown(parseMarkdown(markdown));
@@ -138,6 +143,194 @@ describe("serializeMarkdown", () => {
   });
 });
 
+describe("empty lines", () => {
+  test("are kept, under a title, at the end, in a quote or an item", () => {
+    for (const markdown of [
+      "# Titre\n\n\u00a0\n\nTexte",
+      "# Titre\n\n\u00a0\n\n\u00a0\n\nTexte",
+      "Texte\n\n\u00a0",
+      "- un\n\n\u00a0\n\n- deux",
+      "- un\n\n  \u00a0\n\n  suite",
+      "> un\n>\n> \u00a0\n>\n> deux",
+      "Un saut\\\n\u00a0\n\nSuite",
+    ]) {
+      expect(roundTrip(markdown)).toBe(markdown);
+    }
+  });
+
+  test("read back empty, not as a space", () => {
+    const doc = parseMarkdown("# Titre\n\n\u00a0\n\n&nbsp;\n\nTexte");
+    expect(doc.childCount).toBe(4);
+    expect(doc.child(1).content.size).toBe(0);
+    expect(doc.child(2).content.size).toBe(0);
+  });
+
+  test("leave a note with nothing else empty", () => {
+    const { paragraph } = schema.nodes;
+    const blank = schema.topNodeType.create(null, [
+      paragraph.create(),
+      paragraph.create(),
+    ]);
+    expect(serializeMarkdown(blank)).toBe("");
+  });
+
+  test("do not count the one to type in after a table", () => {
+    const { paragraph } = schema.nodes;
+    const table = parseMarkdown("| a |\n| --- |").child(0);
+    const written = (after: number) =>
+      serializeMarkdown(
+        schema.topNodeType.create(null, [
+          table,
+          ...Array.from({ length: after }, () => paragraph.create()),
+        ]),
+      );
+    expect(written(1)).toBe("| a |\n| --- |");
+    expect(written(2)).toBe("| a |\n| --- |\n\n\u00a0\n\n\u00a0");
+  });
+});
+
+describe("line breaks", () => {
+  test("stay as they are in a quote and a list", () => {
+    for (const markdown of [
+      "> un\\\n> deux",
+      "> un **gras**\\\n> deux",
+      "- un\\\n  deux",
+      "> - un\\\n>   deux",
+    ]) {
+      expect(roundTrip(markdown)).toBe(markdown);
+    }
+  });
+
+  test("keep bold words whole, however many follow them", () => {
+    const { hard_break, paragraph } = schema.nodes;
+    const bold = [schema.marks.strong.create()];
+    const br = () => hard_break.create(null, null, bold);
+    const written = (...content: Node[]) =>
+      serializeMarkdown(
+        schema.topNodeType.create(null, paragraph.create(null, content)),
+      );
+    const text = (words: string, marks = bold) => schema.text(words, marks);
+    expect(written(text("un :"), br(), br(), text("deux", []))).toBe(
+      "**un :**\\\n\\\ndeux",
+    );
+    expect(written(text("un"), br(), br(), text("deux"))).toBe(
+      "**un**\\\n\\\n**deux**",
+    );
+    // One alone inside the words stays in them.
+    expect(written(text("un"), br(), text("deux"))).toBe("**un\\\ndeux**");
+    for (const markdown of [
+      "**un :**\\\n\\\ndeux",
+      "**un**\\\n\\\n**deux**",
+      "**un\\\ndeux**",
+    ]) {
+      expect(roundTrip(markdown)).toBe(markdown);
+    }
+  });
+
+  test("and empty lines leave nothing at the end of an exported note", () => {
+    expect(trimMarkdown("Texte\\\n\u00a0")).toBe("Texte");
+    expect(trimMarkdown("Texte\n\n\u00a0\n\n\u00a0")).toBe("Texte");
+    expect(trimMarkdown("C:\\")).toBe("C:\\");
+  });
+
+  test("become a space in a heading, one line in Markdown", () => {
+    const { hard_break, heading } = schema.nodes;
+    const doc = schema.topNodeType.create(
+      null,
+      heading.create({ level: 1 }, [
+        schema.text("un"),
+        hard_break.create(),
+        schema.text("deux"),
+      ]),
+    );
+    expect(serializeMarkdown(doc)).toBe("# un deux");
+  });
+});
+
+describe("columns", () => {
+  const two = (left: string, right: string) =>
+    `:::: columns\n::: column\n\n${left}\n\n:::\n::: column\n\n${right}\n\n:::\n::::`;
+
+  test("read side by side, and are written back", () => {
+    const markdown = two("Gauche\n\n- un\n- deux", "## Droite");
+    const doc = parseMarkdown(markdown);
+    expect(doc.childCount).toBe(1);
+    expect(doc.child(0).type.name).toBe("columns");
+    expect(doc.child(0).childCount).toBe(2);
+    expect(doc.child(0).child(0).child(1).type.name).toBe("bullet_list");
+    expect(roundTrip(markdown)).toBe(markdown);
+  });
+
+  test("may be empty, and hold a fence in their code", () => {
+    const empty = parseMarkdown(two("Gauche", "")).child(0);
+    expect(empty.child(1).childCount).toBe(1);
+    expect(empty.child(1).textContent).toBe("");
+    const code = two("```\n:::\n```", "Droite");
+    expect(parseMarkdown(code).child(0).childCount).toBe(2);
+    expect(roundTrip(code)).toBe(code);
+  });
+
+  test("stay text when they are not whole, alone or inside something", () => {
+    for (const markdown of [
+      ":::: columns\n::: column\n\nSeule\n\n:::\n::::",
+      ":::: columns\n::: column\n\nJamais fermée",
+      ":::: columns\n\nSans colonne\n\n::::",
+      `> ${two("a", "b").replaceAll("\n", "\n> ")}`,
+    ]) {
+      const doc = parseMarkdown(markdown);
+      expect(doc.child(0).type.name).not.toBe("columns");
+      expect(doc.textContent).toContain(":::");
+    }
+  });
+
+  test("are not made from words that look like them", () => {
+    const text = schema.topNodeType.create(
+      null,
+      schema.nodes.paragraph.create(null, schema.text(":::: columns")),
+    );
+    expect(serializeMarkdown(text)).toBe("\\:::: columns");
+    expect(parseMarkdown("\\:::: columns").textContent).toBe(":::: columns");
+  });
+});
+
+describe("links to other notes", () => {
+  const id = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+
+  test("become a node that holds the note, and are written back", () => {
+    for (const markdown of [
+      `Voir [Courses](/notes/${id}) ici`,
+      `- [Courses](/notes/${id})\n- autre`,
+      `> **Voir [Courses](/notes/${id})**`,
+      `[Un \\[titre\\] à crochets](/notes/${id})`,
+    ]) {
+      expect(roundTrip(markdown)).toBe(markdown);
+    }
+    const link = parseMarkdown(`[Courses](/notes/${id})`).child(0).child(0);
+    expect(link.type.name).toBe("note_link");
+    expect(link.attrs).toEqual({ id, title: "Courses" });
+  });
+
+  test("are written under the title the note has now", () => {
+    const doc = parseMarkdown(`[Courses](/notes/${id})`);
+    expect(serializeMarkdown(doc, () => "Marché")).toBe(
+      `[Marché](/notes/${id})`,
+    );
+    expect(serializeMarkdown(doc, () => null)).toBe(`[Courses](/notes/${id})`);
+  });
+
+  test("keep words of their own, with the title beside them", () => {
+    const markdown = `[ma liste](/notes/${id} "Courses")`;
+    const word = parseMarkdown(markdown).child(0).child(0);
+    expect(word.text).toBe("ma liste");
+    expect(roundTrip(markdown)).toBe(markdown);
+  });
+
+  test("leave other addresses of the site alone", () => {
+    const node = parseMarkdown("[corbeille](/notes/trash)").child(0).child(0);
+    expect(node.isText).toBe(true);
+  });
+});
+
 describe("fragmentToMarkdown", () => {
   test("serializes inline content and loose list items", () => {
     const doc = parseMarkdown("Some **bold** text\n\n- one\n- two");
@@ -194,6 +387,7 @@ describe("looksLikeMarkdown", () => {
       "Some `code` here",
       "Some ==highlighted== words",
       "A [link](https://example.com)",
+      ":::: columns\n::: column",
     ]) {
       expect(looksLikeMarkdown(text)).toBe(true);
     }
@@ -209,6 +403,28 @@ describe("looksLikeMarkdown", () => {
     ]) {
       expect(looksLikeMarkdown(text)).toBe(false);
     }
+  });
+});
+
+describe("a text made to be slow", () => {
+  /** Seconds, when every sign is tried against all that follows. */
+  const quickly = (run: () => unknown) => {
+    const start = performance.now();
+    run();
+    expect(performance.now() - start).toBeLessThan(1000);
+  };
+
+  test("is read, recognized and written in no time", () => {
+    const columns = ":::: columns\n::: column\n".repeat(5000);
+    quickly(() => parseMarkdown(columns));
+    quickly(() => parseMarkdown(`${columns}:::`));
+    quickly(() => looksLikeMarkdown("[".repeat(200_000)));
+    const blanks = `a${" ".repeat(200_000)}b`;
+    const note = schema.topNodeType.create(
+      null,
+      schema.nodes.paragraph.create(null, schema.text(blanks)),
+    );
+    quickly(() => trimMarkdown(serializeMarkdown(note)));
   });
 });
 
@@ -229,5 +445,227 @@ describe("safe addresses", () => {
     expect(isSafeSrc("data:image/png;base64,AAAA")).toBe(true);
     expect(isSafeSrc("data:image/svg+xml;base64,AAAA")).toBe(false);
     expect(isSafeSrc("javascript:x")).toBe(false);
+  });
+});
+
+describe("what a save must not change", () => {
+  const ID = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+  const { hard_break, note_link, paragraph } = schema.nodes;
+  const doc = (...content: Node[]) => schema.topNodeType.create(null, content);
+  const line = (words: string) => paragraph.create(null, schema.text(words));
+  /** The note as it is after a save and a reload. */
+  const reloaded = (note: Node) => parseMarkdown(serializeMarkdown(note));
+
+  test("text before an image stays with it", () => {
+    for (const markdown of [
+      "# Titre\n\nSchéma : ![s](https://example.com/a.png)",
+      "Un\n\nDeux ![s](https://example.com/a.png) trois",
+      "> Un\n>\n> Deux ![s](https://example.com/a.png)",
+      '![s](https://example.com/a\\(1\\).png "Un titre")',
+    ]) {
+      expect(roundTrip(markdown)).toBe(markdown);
+    }
+  });
+
+  test("a note linked inside a web link keeps being one", () => {
+    const link = schema.marks.link.create({ href: "https://example.com" });
+    const note = doc(
+      paragraph.create(null, [
+        schema.text("Voir ", [link]),
+        note_link.create({ id: ID, title: "Courses" }, null, [link]),
+        schema.text(" ici", [link]),
+      ]),
+    );
+    const line = reloaded(note).child(0);
+    expect(line.textContent).toBe("Voir Courses ici");
+    expect(line.child(1).type).toBe(note_link);
+    expect(line.child(0).marks).toHaveLength(1);
+  });
+
+  test("an exclamation mark before a link does not make an image", () => {
+    const link = schema.marks.link.create({ href: "https://example.com" });
+    const after = [
+      note_link.create({ id: ID, title: "Courses" }),
+      schema.text("ici", [link]),
+    ];
+    for (const node of after) {
+      const line = reloaded(
+        doc(paragraph.create(null, [schema.text("Vite !"), node])),
+      ).child(0);
+      expect(line.childCount).toBe(2);
+      expect(line.child(0).text).toBe("Vite !");
+      expect(line.child(1).type).toBe(node.type);
+    }
+  });
+
+  test("words read back as they were typed", () => {
+    for (const words of [
+      "2024.",
+      "1) d'abord",
+      "+",
+      "- un",
+      "#",
+      "> cité",
+      "la méthode __init__ de la classe",
+      "écrire &nbsp; ou &#35; ou &lt;div&gt;",
+      "<https://example.com> entre chevrons",
+      "a ==",
+    ]) {
+      expect(reloaded(doc(line(words))).textContent).toBe(words);
+      expect(reloaded(doc(line(words))).child(0).type).toBe(paragraph);
+    }
+    for (const title of ["Langage C #", "#", "Partie ##"]) {
+      const heading = schema.nodes.heading.create(null, schema.text(title));
+      expect(reloaded(doc(heading)).child(0).textContent).toBe(title);
+    }
+  });
+
+  test("a line set back stays so, and is not read as code", () => {
+    const [four, tab, two] = ["    pain", "\tlait", "  sel"].map((words) =>
+      reloaded(doc(line(words))).child(0),
+    );
+    expect(four.type).toBe(paragraph);
+    expect(four.textContent).toBe("\u00a0\u00a0\u00a0\u00a0pain");
+    expect(tab.textContent).toBe("\u00a0\u00a0\u00a0\u00a0lait");
+    expect(two.textContent).toBe("\u00a0\u00a0sel");
+    const task = schema.nodes.list_item.create(
+      { checked: true },
+      line("  sel"),
+    );
+    const list = reloaded(doc(schema.nodes.bullet_list.create(null, task)));
+    expect(list.textContent).toBe("\u00a0\u00a0sel");
+  });
+
+  test("a line under another makes neither a title nor a table of it", () => {
+    for (const under of ["=", "===", "---", "| --- |", ":-- | --", "  "]) {
+      const words = [schema.text("a | b"), hard_break.create()];
+      const note = reloaded(
+        doc(paragraph.create(null, [...words, schema.text(under)])),
+      );
+      expect(note.childCount).toBe(1);
+      expect(note.child(0).type).toBe(paragraph);
+      expect(note.textContent.trimEnd()).toBe(`a | b${under}`.trimEnd());
+    }
+  });
+
+  test("bold words against a sign keep their bold, and gain no space", () => {
+    const bold = schema.marks.strong.create();
+    const lit = schema.marks.highlight.create();
+    const code = schema.marks.code.create();
+    for (const words of [
+      [schema.text("Note :", [bold]), schema.text("texte")],
+      [schema.text("Attention"), schema.text("!", [bold])],
+      [schema.text("l"), schema.text("'été'", [lit]), schema.text("dernier")],
+      [schema.text("a", [bold]), schema.text("!", [lit]), schema.text("b")],
+      [schema.text("a"), schema.text("= b =", [lit]), schema.text("= c")],
+      [schema.text("x =="), schema.text("y", [code]), schema.text("== z")],
+      [
+        schema.text(" a ", [code]),
+        schema.text(" puis "),
+        schema.text("`", [code]),
+      ],
+    ]) {
+      const note = doc(paragraph.create(null, words));
+      expect(reloaded(note).toString()).toBe(note.toString());
+    }
+  });
+
+  test("a link keeps its words, its address and the title beside it", () => {
+    const { link } = schema.marks;
+    for (const attrs of [
+      { href: "https://example.com/a(b)", title: null },
+      { href: "https://example.com/?a=1&b=2", title: 'Un "titre" \\' },
+      { href: `/notes/${ID}`, title: "C:\\" },
+    ]) {
+      const words = schema.text("ici", [link.create(attrs)]);
+      const [mark] = reloaded(doc(paragraph.create(null, words))).child(0)
+        .children[0].marks;
+      expect(mark.attrs).toEqual(attrs);
+    }
+    const named =
+      "![Vue de https://example.com en **mai**](https://a.fr/b.png)";
+    expect(parseMarkdown(named).child(0).child(0).attrs.alt).toBe(
+      "Vue de https://example.com en mai",
+    );
+  });
+
+  test("two lists side by side are one, as close as they were", () => {
+    const list = (words: string) =>
+      schema.nodes.bullet_list.create(
+        null,
+        schema.nodes.list_item.create(null, line(words)),
+      );
+    expect(serializeMarkdown(doc(list("un"), list("deux"), line("fin")))).toBe(
+      "- un\n- deux\n\nfin",
+    );
+  });
+
+  test("a list in an item stays one, whatever it starts with", () => {
+    const { bullet_list, list_item, ordered_list } = schema.nodes;
+    const item = (...content: Node[]) => list_item.create(null, content);
+    const line = (words = "") =>
+      paragraph.create(null, words ? schema.text(words) : null);
+    for (const inner of [
+      ordered_list.create({ order: 2 }, item(line("Cuire"))),
+      bullet_list.create(null, item(line())),
+      bullet_list.create(null, [item(line()), item(line("Cuire"))]),
+      ordered_list.create({ order: 1 }, item(line())),
+    ]) {
+      const note = doc(
+        bullet_list.create(null, [
+          item(line("Attendre"), inner),
+          item(line("Fin")),
+        ]),
+      );
+      const list = reloaded(note).child(0);
+      expect(list.childCount).toBe(2);
+      expect(list.child(0).childCount).toBe(2);
+      expect(list.child(0).child(0).textContent).toBe("Attendre");
+      expect(list.child(0).child(1).type).toBe(inner.type);
+      expect(list.child(0).child(1).childCount).toBe(inner.childCount);
+      expect(list.child(0).child(1).textContent).toBe(inner.textContent);
+    }
+  });
+
+  test("columns hold any line, code or colons included", () => {
+    const { column, columns } = schema.nodes;
+    const code = schema.marks.code.create();
+    for (const words of [
+      schema.text("a``b", [code]),
+      schema.text("``` x", [code]),
+      schema.text(" ::: suite"),
+      schema.text(":::"),
+    ]) {
+      const note = doc(
+        columns.create(null, [
+          column.create(null, paragraph.create(null, words)),
+          column.create(null, paragraph.create(null, schema.text("droite"))),
+        ]),
+      );
+      const set = reloaded(note).child(0);
+      expect(set.type).toBe(columns);
+      expect(set.child(0).textContent.trim()).toBe(words.text?.trim() ?? "");
+      expect(set.child(1).textContent).toBe("droite");
+    }
+  });
+
+  test("a line with only spaces stays, as an empty one", () => {
+    expect(reloaded(doc(line("Un"), line(" "), line("Deux"))).childCount).toBe(
+      3,
+    );
+    expect(
+      reloaded(doc(line("Un"), paragraph.create(null, hard_break.create())))
+        .childCount,
+    ).toBe(2);
+  });
+
+  test("words copied from one column come without its fences", () => {
+    const { column, columns } = schema.nodes;
+    const held = (words: string) =>
+      column.create(null, paragraph.create(null, schema.text(words)));
+    const one = columns.create(null, held("gauche"));
+    expect(fragmentToMarkdown(Fragment.from(one))).toBe("gauche");
+    const both = columns.create(null, [held("gauche"), held("droite")]);
+    expect(fragmentToMarkdown(Fragment.from(both))).toStartWith(":::: columns");
   });
 });

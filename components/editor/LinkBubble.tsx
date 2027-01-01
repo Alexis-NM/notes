@@ -2,10 +2,21 @@
 
 import type { Mark, Node } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
-import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Icon } from "@/components/Icon";
 import { isSafeHref, schema } from "@/lib/markdown/schema";
+import { noteIdOf, notePath, UNTITLED } from "@/lib/notes";
 import styles from "./Editor.module.scss";
+import { follow, ownNote } from "./links";
+import { NoteLine } from "./NoteMenu";
+import type { NoteBook, NoteChoice } from "./noteBook";
 
 export interface LinkInfo {
   from: number;
@@ -69,7 +80,8 @@ export const sameLink = (a: LinkInfo | null, b: LinkInfo | null) =>
 
 /** An address as typed: "example.com" means https://example.com. */
 function addressOf(value: string): string | null {
-  const href = value.trim();
+  // An address holds no space: one typed in it is written as such.
+  const href = value.trim().replace(/\s/g, encodeURIComponent);
   if (!href) {
     return "";
   }
@@ -82,31 +94,48 @@ function addressOf(value: string): string | null {
     : null;
 }
 
+/** How many notes a name typed for a link offers. */
+const NOTES = 5;
+
 /** Shown in the bubble: no scheme, no trailing slash. */
 const shortAddress = (href: string) =>
   href.replace(/^(https?:\/\/|mailto:)(www\.)?/, "").replace(/\/$/, "");
 
 /**
  * Under the link the cursor is in: its address, which opens it in a new
- * tab, and the actions to change or remove it. Cmd-K (Ctrl-K) opens it on
- * the selection, to make a link.
+ * tab, or the note it leads to, which opens here; and the actions to change
+ * or remove it. Cmd-K (Ctrl-K) opens it on the selection, to make a link: to
+ * an address, or to a note, by its name.
  */
 export function LinkBubble({
   editing,
   getView,
   link,
+  notes,
   onDone,
   onEdit,
 }: {
   editing: boolean;
   getView: () => EditorView | null;
   link: LinkInfo | null;
+  notes?: NoteBook;
   onDone: () => void;
   onEdit: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState(link?.href ?? "");
+  const list = useId();
+  const linked = notes && link ? noteIdOf(link.href) : null;
+  const [draft, setDraft] = useState(linked ? "" : (link?.href ?? ""));
   const [invalid, setInvalid] = useState(false);
+  // The notes of that name, when it is not an address.
+  const [chosen, setChosen] = useState(0);
+  const choices = useMemo(
+    () =>
+      notes && addressOf(draft) === null
+        ? notes.find(draft).slice(0, NOTES)
+        : [],
+    [notes, draft],
+  );
 
   // Under the start of the link (or of the selection), inside the editor.
   useLayoutEffect(() => {
@@ -127,7 +156,7 @@ export function LinkBubble({
     element.style.top = `${coords.bottom - frame.top + 6}px`;
   });
 
-  const dispatchLink = (href: string) => {
+  const dispatchLink = (href: string, title: string | null = null) => {
     const view = getView();
     if (!view) {
       return;
@@ -139,10 +168,10 @@ export function LinkBubble({
     if (link) {
       tr.removeMark(link.from, link.to, type);
       if (href) {
-        tr.addMark(link.from, link.to, type.create({ href }));
+        tr.addMark(link.from, link.to, type.create({ href, title }));
       }
     } else if (href && !empty) {
-      tr.addMark(from, to, type.create({ href }));
+      tr.addMark(from, to, type.create({ href, title }));
     } else if (href) {
       tr.replaceSelectionWith(
         schema.text(href, [type.create({ href })]),
@@ -152,11 +181,26 @@ export function LinkBubble({
     view.dispatch(tr);
   };
 
+  /** To a note: with its title beside the words of the link (parser.ts). */
+  const choose = ({ id, title }: Pick<NoteChoice, "id" | "title">) => {
+    dispatchLink(notePath(id), title || UNTITLED);
+    onDone();
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (choices[chosen]) {
+      choose(choices[chosen]);
+      return;
+    }
     const href = addressOf(draft);
     if (href === null) {
       setInvalid(true);
+      return;
+    }
+    const id = notes && ownNote(href);
+    if (id) {
+      choose({ id, title: notes.titleOf(id) ?? "" });
       return;
     }
     dispatchLink(href);
@@ -168,25 +212,39 @@ export function LinkBubble({
       <div className={styles.bubble} ref={box}>
         <form className={styles.linkForm} onSubmit={submit}>
           <input
+            {...(choices.length > 0 && {
+              "aria-activedescendant": `${list}-${chosen}`,
+              "aria-controls": list,
+              "aria-expanded": true,
+              role: "combobox",
+            })}
             aria-describedby={invalid ? "link-error" : undefined}
             aria-invalid={invalid}
-            aria-label="Adresse du lien"
+            aria-label={
+              notes ? "Adresse du lien, ou nom d'une note" : "Adresse du lien"
+            }
+            autoComplete="off"
             // biome-ignore lint/a11y/noAutofocus: opened by Cmd-K or "Modifier", to type the address.
             autoFocus
             className={styles.linkInput}
             enterKeyHint="done"
-            inputMode="url"
+            inputMode={notes ? "text" : "url"}
             onChange={(event) => {
               setDraft(event.target.value);
+              setChosen(0);
               setInvalid(false);
             }}
             onKeyDown={(event) => {
+              const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
               if (event.key === "Escape") {
                 event.preventDefault();
                 onDone();
+              } else if (by && choices.length > 0) {
+                event.preventDefault();
+                setChosen((chosen + by + choices.length) % choices.length);
               }
             }}
-            placeholder="https://"
+            placeholder={notes ? "https://… ou une note" : "https://"}
             type="text"
             value={draft}
           />
@@ -194,9 +252,34 @@ export function LinkBubble({
             {link ? "OK" : "Lier"}
           </button>
         </form>
+        {choices.length > 0 && (
+          <div
+            aria-label="Notes"
+            className={styles.linkNotes}
+            id={list}
+            role="listbox"
+          >
+            {choices.map((note, index) => (
+              <button
+                aria-selected={index === chosen}
+                className={styles.suggestion}
+                id={`${list}-${index}`}
+                key={note.id}
+                onClick={() => choose(note)}
+                role="option"
+                tabIndex={-1}
+                type="button"
+              >
+                <NoteLine note={note} />
+              </button>
+            ))}
+          </div>
+        )}
         {invalid && (
           <p className={styles.linkError} id="link-error" role="alert">
-            Une adresse web (https://…) ou de courriel (mailto:…).
+            {notes
+              ? "Ni une adresse (https://…, mailto:…), ni une note de ce nom."
+              : "Une adresse web (https://…) ou de courriel (mailto:…)."}
           </p>
         )}
       </div>
@@ -215,7 +298,19 @@ export function LinkBubble({
       onMouseDown={(event) => event.preventDefault()}
       ref={box}
     >
-      {safe ? (
+      {notes && linked ? (
+        <button
+          className={styles.address}
+          onClick={(event) =>
+            follow(notes, linked, event.metaKey || event.ctrlKey)
+          }
+          title="Ouvrir la note"
+          type="button"
+        >
+          <span>{notes.titleOf(linked) || UNTITLED}</span>
+          <Icon name="noteLink" />
+        </button>
+      ) : safe ? (
         <a
           className={styles.address}
           href={link.href}

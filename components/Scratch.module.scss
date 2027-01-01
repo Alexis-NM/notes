@@ -4,6 +4,11 @@
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+
+  @media print {
+    display: block;
+    min-height: 0;
+  }
 }
 
 // The one bar: the name on the left, the count and the menu on the right.
@@ -26,6 +31,8 @@
     position: static;
     min-height: 2.75rem;
   }
+
+  @include screen-only;
 }
 
 .brand {
@@ -62,6 +69,10 @@
 
   @include landscape-phone {
     padding-top: $space-2;
+  }
+
+  @media print {
+    padding: 0;
   }
 }
 

@@ -3,19 +3,28 @@
 import Link from "next/link";
 import { useOptimistic, useTransition } from "react";
 import {
-  deleteNoteForever,
-  emptyTrash,
+  deleteForever,
+  eraseNotes,
   restoreNote,
+  undoDelete,
 } from "@/app/notes/actions";
-import { ConfirmButton } from "@/components/ConfirmButton";
-import type { TrashedNote } from "@/lib/notes";
+import { notePath, type TrashedNote, UNTITLED } from "@/lib/notes";
 import { useWorkspace } from "./context";
 import { PageBar } from "./PageBar";
 import styles from "./TrashList.module.scss";
 
 const day = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
 
-/** The trash: restore a note, delete it for good, or empty it all. */
+/** What went to the trash inside a note: ", avec les 2 notes qu'elle contient". */
+const withInside = (inside: number) =>
+  inside > 0
+    ? `, avec ${inside === 1 ? "la note qu'elle contient" : `les ${inside} notes qu'elle contient`}`
+    : "";
+
+/**
+ * The trash: restore a note, delete it for good, or empty it all. A
+ * deletion is erased once its message, which can take it back, has gone.
+ */
 export function TrashList({ notes }: { notes: TrashedNote[] | null }) {
   const { change, toast } = useWorkspace();
   const [, startTransition] = useTransition();
@@ -28,30 +37,42 @@ export function TrashList({ notes }: { notes: TrashedNote[] | null }) {
   const restore = (note: TrashedNote) => {
     startTransition(() => hide(note.id));
     change(
-      { note, type: "restoreNote" },
+      { notes: [note], type: "restoreNote" },
       () => restoreNote(note.id),
       "La note n'a pas pu revenir.",
     );
   };
 
-  const destroy = (note: TrashedNote) => {
+  const takeBack = (gone: string[]) =>
     startTransition(async () => {
-      hide(note.id);
       try {
-        await deleteNoteForever(note.id);
+        await undoDelete(gone);
       } catch {
-        toast("La note n'a pas pu être supprimée.");
+        // Nothing has erased them yet: the same ones can be asked for again.
+        toast("Ce qui a été supprimé n'a pas pu revenir.", {
+          label: "Réessayer",
+          run: () => takeBack(gone),
+        });
       }
     });
-  };
 
-  const empty = () => {
+  /** One note, or all of them with null. */
+  const destroy = (id: string | null) => {
     startTransition(async () => {
-      hide(null);
+      hide(id);
       try {
-        await emptyTrash();
+        const gone = await deleteForever(id);
+        toast(id ? "Note supprimée pour de bon." : "Corbeille vidée.", {
+          label: "Annuler",
+          otherwise: () => void eraseNotes(gone).catch(() => {}),
+          run: () => takeBack(gone),
+        });
       } catch {
-        toast("La corbeille n'a pas pu être vidée.");
+        toast(
+          id
+            ? "La note n'a pas pu être supprimée."
+            : "La corbeille n'a pas pu être vidée.",
+        );
       }
     });
   };
@@ -60,13 +81,13 @@ export function TrashList({ notes }: { notes: TrashedNote[] | null }) {
     <div className={styles.page}>
       <PageBar title={<h1>Corbeille</h1>}>
         {shown.length > 0 && (
-          <ConfirmButton
+          <button
             className={styles.empty}
-            confirm="Tout supprimer pour de bon ?"
-            onConfirm={empty}
+            onClick={() => destroy(null)}
+            type="button"
           >
             Vider la corbeille
-          </ConfirmButton>
+          </button>
         )}
       </PageBar>
       <main aria-busy={notes === null} className={styles.main}>
@@ -80,9 +101,9 @@ export function TrashList({ notes }: { notes: TrashedNote[] | null }) {
           <ul className={styles.list}>
             {shown.map((note) => (
               <li className={styles.item} key={note.id}>
-                <Link className={styles.title} href={`/notes/${note.id}`}>
+                <Link className={styles.title} href={notePath(note.id)}>
                   {note.title || (
-                    <span className={styles.untitled}>Sans titre</span>
+                    <span className={styles.untitled}>{UNTITLED}</span>
                   )}
                 </Link>
                 <time
@@ -91,22 +112,26 @@ export function TrashList({ notes }: { notes: TrashedNote[] | null }) {
                   suppressHydrationWarning
                 >
                   supprimée le {day.format(note.deletedAt)}
+                  {withInside(note.inside)}
                 </time>
                 <div className={styles.actions}>
                   <button
+                    aria-label={`Restaurer : ${note.title || UNTITLED}`}
                     className={styles.action}
                     onClick={() => restore(note)}
                     type="button"
                   >
                     Restaurer
                   </button>
-                  <ConfirmButton
+                  <button
+                    aria-label={`Supprimer pour de bon : ${note.title || UNTITLED}`}
                     className={styles.action}
-                    confirm="Pour de bon ?"
-                    onConfirm={() => destroy(note)}
+                    onClick={() => destroy(note.id)}
+                    title="Supprimer pour de bon"
+                    type="button"
                   >
                     Supprimer
-                  </ConfirmButton>
+                  </button>
                 </div>
               </li>
             ))}

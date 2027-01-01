@@ -2,8 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { fold, type SearchHit, splitAtMatch } from "@/lib/notes";
-import { folderPath } from "@/lib/workspace";
+import {
+  fold,
+  notePath,
+  type Place,
+  type SearchHit,
+  splitAtMatch,
+  UNTITLED,
+} from "@/lib/notes";
+import { pathName } from "@/lib/workspace";
 import { useTree } from "./context";
 import { Palette, type PaletteItem } from "./Palette";
 
@@ -79,14 +86,11 @@ export function SearchDialog({
   }, [open, words]);
 
   const items = useMemo((): PaletteItem[] => {
-    const label = (title: string) => title || "Sans titre";
-    const path = (folderId: string | null) =>
-      folderPath(tree.folders, folderId)
-        .map((folder) => folder.name)
-        .join(" / ");
+    const label = (title: string) => title || UNTITLED;
+    const path = (place: Place) => pathName(tree, place);
     if (!words) {
       return tree.notes.slice(0, 8).map((note) => ({
-        detail: path(note.folderId) || undefined,
+        detail: path(note) || undefined,
         id: note.id,
         label: label(note.title),
       }));
@@ -102,13 +106,12 @@ export function SearchDialog({
         : [];
     return [
       ...byTitle.slice(0, 20).map((note) => ({
-        detail: path(note.folderId) || undefined,
+        detail: path(note) || undefined,
         id: note.id,
         label: label(note.title),
       })),
       ...byText.map((hit) => ({
-        detail:
-          highlight(hit.snippet, words) || path(hit.folderId) || undefined,
+        detail: highlight(hit.snippet, words) || path(hit) || undefined,
         id: hit.id,
         label: label(hit.title),
       })),
@@ -137,7 +140,7 @@ export function SearchDialog({
       onClose={close}
       onPick={(item) => {
         close();
-        router.push(`/notes/${item.id}`);
+        router.push(notePath(item.id));
       }}
       onQuery={setQuery}
       open={open}

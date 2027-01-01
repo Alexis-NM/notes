@@ -5,6 +5,8 @@ import {
   fold,
   type Note,
   type NoteSummary,
+  type Place,
+  plainText,
   type SaveResult,
   type SearchHit,
   snippetOf,
@@ -57,11 +59,27 @@ const UNREADABLE = "⚠︎ Note illisible";
 const openTitle = (db: Db, row: Row) =>
   openOr(row.title, place.noteTitle(row.id as string), db.keys, UNREADABLE);
 
+const toPlace = (row: Row): Place => ({
+  folderId: (row.folder_id as string | null) ?? null,
+  parentId: (row.parent_id as string | null) ?? null,
+});
+
 const toSummary = (db: Db, row: Row): NoteSummary => ({
   id: row.id as string,
-  folderId: (row.folder_id as string | null) ?? null,
+  ...toPlace(row),
   title: openTitle(db, row),
   updatedAt: time(row.updated_at),
+});
+
+const toFolder = (db: Db, row: Row): Folder => ({
+  id: row.id as string,
+  parentId: (row.parent_id as string | null) ?? null,
+  name: openOr(
+    row.name,
+    place.folderName(row.id as string),
+    db.keys,
+    UNREADABLE,
+  ),
 });
 
 /** The sidebar: the folders, the notes without their content, the trash's size. */
@@ -71,32 +89,27 @@ export async function workspaceTree(db: Db): Promise<Tree> {
     [
       sql`select id, parent_id, name from folders`,
       sql`
-        select id, folder_id, title, updated_at from notes
+        select id, folder_id, parent_id, title, updated_at from notes
         where deleted_at is null
         order by updated_at desc`,
+      // As the trash lists them: a note thrown with the one it was inside
+      // counts with it.
       sql`
         select
           (
-            select count(*) from notes
-            where deleted_at > now() - interval '30 days'
+            select count(*) from notes n
+            where n.deleted_at > now() - interval '30 days'
+              and not exists (
+                select from notes p
+                where p.id = n.parent_id and p.deleted_at = n.deleted_at
+              )
           )::int as trash_count,
           now() as at`,
     ],
     { isolationLevel: "RepeatableRead", readOnly: true },
   );
   return {
-    folders: folders.map(
-      (row): Folder => ({
-        id: row.id as string,
-        parentId: (row.parent_id as string | null) ?? null,
-        name: openOr(
-          row.name,
-          place.folderName(row.id as string),
-          db.keys,
-          UNREADABLE,
-        ),
-      }),
-    ),
+    folders: folders.map((row) => toFolder(db, row)),
     notes: notes.map((row) => toSummary(db, row)),
     trashCount: meta[0].trash_count as number,
     at: time(meta[0].at),
@@ -106,7 +119,8 @@ export async function workspaceTree(db: Db): Promise<Tree> {
 /** A note with its content, trashed or not; null if it does not exist. */
 export async function noteById(db: Db, id: string): Promise<Note | null> {
   const [row] = await db.sql`
-    select id, folder_id, title, content, version, updated_at, deleted_at
+    select id, folder_id, parent_id, title, content, version, updated_at,
+      deleted_at
     from notes where id = ${id}`;
   if (!row) {
     return null;
@@ -121,21 +135,20 @@ export async function noteById(db: Db, id: string): Promise<Note | null> {
 
 /**
  * Saves a note's content, made from `version` of it: 0 creates the note (in
- * `folderId`, if that folder still exists). When the stored version is
- * another one, another device saved meanwhile: nothing is written, and the
- * stored version comes back for the editor to settle the conflict. One round
- * trip.
+ * its folder or its note, if that one is still there; else at the root).
+ * When the stored version is another one, another device saved meanwhile:
+ * nothing is written, and the stored version comes back for the editor to
+ * settle the conflict. One round trip.
  */
 export async function saveNote(
   db: Db,
-  input: {
+  input: Place & {
     content: string;
-    folderId: string | null;
     id: string;
     version: number;
   },
 ): Promise<SaveResult> {
-  const { content, folderId, id, version } = input;
+  const { content, folderId, id, parentId, version } = input;
   const title = titleOf(content);
   const sealedTitle = seal(title, place.noteTitle(id), db.keys.current);
   const sealedContent = seal(content, place.noteContent(id), db.keys.current);
@@ -150,8 +163,13 @@ export async function saveNote(
         and deleted_at is null
       returning version, updated_at
     ), created as (
-      insert into notes (id, folder_id, title, content)
-      select ${id}::uuid, (select id from folders where id = ${folderId}::uuid),
+      insert into notes (id, folder_id, parent_id, title, content)
+      select ${id}::uuid,
+        (select id from folders where id = ${folderId}::uuid),
+        (
+          select id from notes
+          where id = ${parentId}::uuid and deleted_at is null
+        ),
         ${sealedTitle}::text, ${sealedContent}::text
       where ${version}::int = 0
       on conflict (id) do nothing
@@ -192,55 +210,167 @@ export async function saveNote(
   }
 }
 
-/** To another folder (if it still exists), or to the root with null. */
-export async function moveNote(db: Db, id: string, folderId: string | null) {
+/**
+ * To another folder or into another note (if it is still there), or to the
+ * root. Throws if that note is the note itself or inside it (see the
+ * trigger). A note in the trash stays where it is.
+ */
+export async function moveNote(db: Db, id: string, to: Place) {
   await db.sql`
-    update notes
-    set folder_id = (select id from folders where id = ${folderId}::uuid)
-    where id = ${id}`;
+    update notes set
+      folder_id = (select id from folders where id = ${to.folderId}::uuid),
+      parent_id = (
+        select id from notes
+        where id = ${to.parentId}::uuid and deleted_at is null
+      )
+    where id = ${id} and deleted_at is null`;
 }
+
+// ---------------------------------------------------------------------------
+// The trash
+
+/** Taken from a date in the trash, it is past the 30 days it is kept. */
+const KEPT = "60 days";
 
 /**
  * The trash forgets what it has held for 30 days: purged whenever something
  * goes in, and never shown past that meanwhile.
  */
-const purgeTrash = (sql: Sql) =>
+const purge = (sql: Sql) =>
   sql`delete from notes where deleted_at < now() - interval '30 days'`;
 
-/** To the trash. */
+/**
+ * Erases notes deleted for good, once that can no longer be undone; and, of
+ * the others, those whose 30 days have passed, not those just deleted, which
+ * may still be taken back.
+ */
+export async function eraseNotes(db: Db, ids: string[]) {
+  await db.sql`
+    delete from notes
+    where deleted_at < now() - interval '30 days'
+      and (
+        id = any(${ids}::uuid[]) or deleted_at > now() - ${KEPT}::interval
+      )`;
+}
+
+/**
+ * To the trash, with the notes inside it: the same date says that they went
+ * together, and come back together.
+ */
 export async function trashNote(db: Db, id: string) {
   const { sql } = db;
   await sql.transaction([
     sql`
+      with recursive inside (id) as (
+        select ${id}::uuid
+        union
+        select n.id from notes n join inside i on n.parent_id = i.id
+      )
       update notes set deleted_at = now()
-      where id = ${id} and deleted_at is null`,
-    purgeTrash(sql),
+      where id in (select id from inside) and deleted_at is null`,
+    purge(sql),
   ]);
 }
 
-/** Back from the trash, in its folder, or at the root if it is gone. */
+/**
+ * Back from the trash, with what went there inside it: where it was, or at
+ * the root if that place is gone.
+ */
 export async function restoreNote(db: Db, id: string) {
-  await db.sql`update notes set deleted_at = null where id = ${id}`;
+  await db.sql`
+    with recursive thrown (id, at) as (
+      select id, deleted_at from notes
+      where id = ${id} and deleted_at is not null
+      union
+      select n.id, n.deleted_at from notes n
+      join thrown t on n.parent_id = t.id and n.deleted_at = t.at
+    )
+    update notes n set
+      deleted_at = null,
+      parent_id = case
+        when n.id = ${id}::uuid then (
+          select p.id from notes p
+          where p.id = n.parent_id and p.deleted_at is null
+        )
+        else n.parent_id
+      end
+    where n.id in (select id from thrown)`;
 }
 
-export async function deleteNoteForever(db: Db, id: string) {
-  await db.sql`delete from notes where id = ${id} and deleted_at is not null`;
+/**
+ * Deletes a note of the trash for good, with what went there inside it; or,
+ * with null, all of it. Gone from everywhere at once, it is only erased by
+ * eraseNotes(), or the next purge: until then, undoDelete() takes back the
+ * notes answered. Asked twice for a note (the answer lost on the way), it
+ * answers the same.
+ */
+export async function deleteForever(
+  db: Db,
+  id: string | null,
+): Promise<string[]> {
+  const rows = await db.sql`
+    with recursive thrown (id, at) as (
+      select id, deleted_at from notes
+      where deleted_at is not null and (
+        id = ${id}::uuid
+        or (${id}::uuid is null and deleted_at > now() - interval '30 days')
+      )
+      union
+      select n.id, n.deleted_at from notes n
+      join thrown t on n.parent_id = t.id and n.deleted_at = t.at
+    ), gone as (
+      update notes set deleted_at = deleted_at - ${KEPT}::interval
+      where id in (select id from thrown)
+        and deleted_at > now() - interval '30 days'
+    )
+    select id from thrown`;
+  return rows.map((row) => row.id as string);
 }
 
-export async function emptyTrash(db: Db) {
-  await db.sql`delete from notes where deleted_at is not null`;
+/** Puts back in the trash, at their dates, notes just deleted for good. */
+export async function undoDelete(db: Db, ids: string[]) {
+  await db.sql`
+    update notes set deleted_at = deleted_at + ${KEPT}::interval
+    where id = any(${ids}::uuid[])
+      and deleted_at < now() - ${KEPT}::interval`;
 }
 
-/** The trash, most recently thrown first. */
+/**
+ * The trash, most recently thrown first. A note that went there inside
+ * another is counted with it, not listed.
+ */
 export async function trashedNotes(db: Db): Promise<TrashedNote[]> {
   const rows = await db.sql`
-    select id, folder_id, title, updated_at, deleted_at from notes
+    select id, folder_id, parent_id, title, updated_at, deleted_at from notes
     where deleted_at > now() - interval '30 days'
     order by deleted_at desc`;
-  return rows.map((row) => ({
+  const all = rows.map((row) => ({
     ...toSummary(db, row),
     deletedAt: time(row.deleted_at),
+    inside: 0,
   }));
+  const byId = new Map(all.map((note) => [note.id, note]));
+  /** The first of those it went to the trash inside; itself without any. */
+  const topOf = (note: TrashedNote) => {
+    const seen = new Set<TrashedNote>();
+    let top = note;
+    while (!seen.has(top)) {
+      seen.add(top);
+      const parent = top.parentId ? byId.get(top.parentId) : undefined;
+      if (parent?.deletedAt === note.deletedAt) {
+        top = parent;
+      }
+    }
+    return top;
+  };
+  const listed = all.filter((note) => {
+    const top = topOf(note);
+    if (top !== note) {
+      top.inside++;
+    }
+    return top === note;
+  });
+  return listed;
 }
 
 // ---------------------------------------------------------------------------
@@ -272,23 +402,88 @@ export async function moveFolder(db: Db, id: string, parentId: string | null) {
     where id = ${id}`;
 }
 
+/** What a folder's deletion took away, for restoreFolder() to put back. */
+export interface DeletedFolder {
+  /** The folder and its subfolders, as they were in the database. */
+  folders: Folder[];
+  /** The notes sent to the trash, and the folder each was in, if any. */
+  notes: { folderId: string | null; id: string }[];
+}
+
 /**
- * Deletes a folder and its subfolders. Their notes go to the trash, from
- * which they come back at the root.
+ * Deletes a folder and its subfolders. Their notes, and those inside them,
+ * go to the trash, from which they come back at the root.
  */
-export async function deleteFolder(db: Db, id: string) {
+export async function deleteFolder(db: Db, id: string): Promise<DeletedFolder> {
   const { sql } = db;
-  await sql.transaction([
+  const [gone, thrown] = await sql.transaction([
     sql`
       with recursive subtree (id) as (
         select ${id}::uuid
         union
         select f.id from folders f join subtree s on f.parent_id = s.id
       )
+      select id, parent_id, name from folders
+      where id in (select id from subtree)`,
+    sql`
+      with recursive subtree (id) as (
+        select ${id}::uuid
+        union
+        select f.id from folders f join subtree s on f.parent_id = s.id
+      ), inside (id) as (
+        select id from notes where folder_id in (select id from subtree)
+        union
+        select n.id from notes n join inside i on n.parent_id = i.id
+      )
       update notes set deleted_at = now()
-      where folder_id in (select id from subtree) and deleted_at is null`,
+      where id in (select id from inside) and deleted_at is null
+      returning id, folder_id`,
     sql`delete from folders where id = ${id}`,
-    purgeTrash(sql),
+    purge(sql),
+  ]);
+  return {
+    folders: gone.map((row) => toFolder(db, row)),
+    notes: thrown.map((row) => ({
+      folderId: toPlace(row).folderId,
+      id: row.id as string,
+    })),
+  };
+}
+
+/**
+ * Undoes a folder's deletion: the folders, as they were, and the notes it
+ * sent to the trash, back in them.
+ */
+export async function restoreFolder(db: Db, { folders, notes }: DeletedFolder) {
+  const { sql } = db;
+  const ids = folders.map((folder) => folder.id);
+  const parents = folders.map((folder) => folder.parentId);
+  const names = folders.map((folder) =>
+    seal(folder.name, place.folderName(folder.id), db.keys.current),
+  );
+  await sql.transaction([
+    // Under the folder they were in, unless that one went meanwhile.
+    sql`
+      insert into folders (id, parent_id, name)
+      select f.id,
+        case
+          when f.parent_id = any(${ids}::uuid[])
+            or exists (select from folders p where p.id = f.parent_id)
+          then f.parent_id
+        end,
+        f.name
+      from unnest(${ids}::uuid[], ${parents}::uuid[], ${names}::text[])
+        as f (id, parent_id, name)
+      on conflict (id) do nothing`,
+    sql`
+      update notes n set
+        deleted_at = null,
+        folder_id = (select f.id from folders f where f.id = b.folder_id)
+      from unnest(
+        ${notes.map((note) => note.id)}::uuid[],
+        ${notes.map((note) => note.folderId)}::uuid[]
+      ) as b (id, folder_id)
+      where n.id = b.id and n.deleted_at is not null`,
   ]);
 }
 
@@ -307,7 +502,7 @@ export async function searchNotes(db: Db, query: string): Promise<SearchHit[]> {
     return [];
   }
   const rows = await db.sql`
-    select id, folder_id, title, content from notes
+    select id, folder_id, parent_id, title, content from notes
     where deleted_at is null
     order by updated_at desc`;
   const hits: (SearchHit & { inTitle: boolean })[] = [];
@@ -318,13 +513,16 @@ export async function searchNotes(db: Db, query: string): Promise<SearchHit[]> {
     if (content === null) {
       continue;
     }
+    // In the note as it reads: not in the addresses of its links, nor in
+    // the images it holds.
+    const text = plainText(content);
     const inTitle = fold(title).folded.includes(needle);
-    if (inTitle || fold(content).folded.includes(needle)) {
+    if (inTitle || fold(text).folded.includes(needle)) {
       hits.push({
-        folderId: (row.folder_id as string | null) ?? null,
+        ...toPlace(row),
         id,
         inTitle,
-        snippet: snippetOf(content, query),
+        snippet: snippetOf(text, query),
         title,
       });
     }

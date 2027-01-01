@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import { keysFromEnvironment } from "./crypto";
 import { LOCAL_DATABASE_HOST, reachLocalDatabase } from "./neon";
+import { type Place, ROOT } from "./notes";
 import * as queries from "./queries";
 
 const url = process.env.DATABASE_URL ?? "";
@@ -33,6 +34,9 @@ const newNote = () => {
   notes.push(id);
   return id;
 };
+const inside = (parentId: string): Place => ({ folderId: null, parentId });
+const write = (id: string, content: string, place: Place = ROOT) =>
+  queries.saveNote(db, { ...place, content, id, version: 0 });
 const newFolder = () => {
   const id = crypto.randomUUID();
   folders.push(id);
@@ -67,6 +71,7 @@ describe.skipIf(!local)("queries, on the local database", () => {
       content: "# Carnet secret\n\nUne phrase à ne jamais lire en clair.",
       folderId: folder,
       id,
+      parentId: null,
       version: 0,
     });
     const [row] = await sql`select title, content from notes where id = ${id}`;
@@ -100,13 +105,13 @@ describe.skipIf(!local)("queries, on the local database", () => {
     const b = newNote();
     await queries.saveNote(db, {
       content: "secret of a",
-      folderId: null,
+      ...ROOT,
       id: a,
       version: 0,
     });
     await queries.saveNote(db, {
       content: "secret of b",
-      folderId: null,
+      ...ROOT,
       id: b,
       version: 0,
     });
@@ -125,7 +130,7 @@ describe.skipIf(!local)("queries, on the local database", () => {
     const id = newNote();
     const created = await queries.saveNote(db, {
       content: "# Première note\n\nCorps",
-      folderId: null,
+      ...ROOT,
       id,
       version: 0,
     });
@@ -136,14 +141,14 @@ describe.skipIf(!local)("queries, on the local database", () => {
     });
     const updated = await queries.saveNote(db, {
       content: "# Première note\n\nCorps modifié",
-      folderId: null,
+      ...ROOT,
       id,
       version: 1,
     });
     expect(updated).toMatchObject({ status: "saved", version: 2 });
     const stale = await queries.saveNote(db, {
       content: "from an older version",
-      folderId: null,
+      ...ROOT,
       id,
       version: 1,
     });
@@ -156,7 +161,7 @@ describe.skipIf(!local)("queries, on the local database", () => {
       (
         await queries.saveNote(db, {
           content: "again",
-          folderId: null,
+          ...ROOT,
           id,
           version: 0,
         })
@@ -165,18 +170,40 @@ describe.skipIf(!local)("queries, on the local database", () => {
     expect(
       await queries.saveNote(db, {
         content: "x",
-        folderId: null,
+        ...ROOT,
         id: crypto.randomUUID(),
         version: 3,
       }),
     ).toEqual({ status: "missing" });
   });
 
+  test("of two saves at the same moment, one is kept and the other told", async () => {
+    const id = newNote();
+    const save = (content: string, version: number) =>
+      queries.saveNote(db, { content, ...ROOT, id, version });
+    await save("départ", 0);
+    for (let version = 1; version <= 5; version++) {
+      const both = await Promise.all([
+        save(`un ${version}`, version),
+        save(`deux ${version}`, version),
+      ]);
+      const statuses = both.map(({ status }) => status).toSorted();
+      expect(statuses).toEqual(["conflict", "saved"]);
+      // Asked again, the database says what it holds (see lib/saver.ts).
+      const kept = both[0].status === "saved" ? "un" : "deux";
+      expect(await save("encore", version)).toMatchObject({
+        content: `${kept} ${version}`,
+        status: "conflict",
+        version: version + 1,
+      });
+    }
+  });
+
   test("a trashed note refuses saves until restored", async () => {
     const id = newNote();
     await queries.saveNote(db, {
       content: "to trash",
-      folderId: null,
+      ...ROOT,
       id,
       version: 0,
     });
@@ -184,7 +211,7 @@ describe.skipIf(!local)("queries, on the local database", () => {
     expect(
       await queries.saveNote(db, {
         content: "edit",
-        folderId: null,
+        ...ROOT,
         id,
         version: 1,
       }),
@@ -197,7 +224,7 @@ describe.skipIf(!local)("queries, on the local database", () => {
       (
         await queries.saveNote(db, {
           content: "edit",
-          folderId: null,
+          ...ROOT,
           id,
           version: 1,
         })
@@ -209,22 +236,19 @@ describe.skipIf(!local)("queries, on the local database", () => {
     const old = newNote();
     await queries.saveNote(db, {
       content: "long gone",
-      folderId: null,
+      ...ROOT,
       id: old,
       version: 0,
     });
     await queries.trashNote(db, old);
     await sql`
       update notes set deleted_at = now() - interval '31 days' where id = ${old}`;
-    // Past 30 days: no longer shown, nor counted, even before the purge.
-    expect(
-      (await queries.trashedNotes(db)).some((note) => note.id === old),
-    ).toBe(false);
+    // Past 30 days: no longer shown, nor counted, even before the purge. The
+    // count is that of the lines shown, sub-notes going with their note.
+    const shown = await queries.trashedNotes(db);
+    expect(shown.some((note) => note.id === old)).toBe(false);
     const { trashCount } = await queries.workspaceTree(db);
-    const [row] = await sql`
-      select count(*)::int as count from notes
-      where deleted_at > now() - interval '30 days'`;
-    expect(trashCount).toBe(row.count);
+    expect(trashCount).toBe(shown.length);
     // Deleting a folder purges, as trashing a note does.
     const folder = newFolder();
     await queries.createFolder(db, {
@@ -271,6 +295,7 @@ describe.skipIf(!local)("queries, on the local database", () => {
       content: "deep",
       folderId: inner,
       id: deep,
+      parentId: null,
       version: 0,
     });
     const kept = newNote();
@@ -278,6 +303,7 @@ describe.skipIf(!local)("queries, on the local database", () => {
       content: "kept",
       folderId: orphan,
       id: kept,
+      parentId: null,
       version: 0,
     });
     await queries.renameFolder(db, top, "Boulot");
@@ -296,8 +322,165 @@ describe.skipIf(!local)("queries, on the local database", () => {
       folderId: null,
       trashed: true,
     });
-    await queries.moveNote(db, kept, null);
+    await queries.moveNote(db, kept, ROOT);
     expect((await queries.noteById(db, kept))?.folderId).toBeNull();
+  });
+
+  test("a note holds others, never itself, and is in one place", async () => {
+    const [top, middle, leaf] = [newNote(), newNote(), newNote()];
+    const folder = newFolder();
+    await queries.createFolder(db, {
+      id: folder,
+      name: "Maison",
+      parentId: null,
+    });
+    await write(top, "haut", { folderId: folder, parentId: null });
+    await write(middle, "milieu", inside(top));
+    await write(leaf, "bas", inside(middle));
+    const notes = (await queries.workspaceTree(db)).notes;
+    expect(notes.find((note) => note.id === middle)).toMatchObject(inside(top));
+    await expect(queries.moveNote(db, top, inside(leaf))).rejects.toThrow();
+    await expect(queries.moveNote(db, top, inside(top))).rejects.toThrow();
+    await expect(
+      (async () =>
+        sql`update notes set folder_id = ${folder} where id = ${leaf}`)(),
+    ).rejects.toThrow();
+    // Out of the note, into the folder.
+    await queries.moveNote(db, leaf, { folderId: folder, parentId: null });
+    expect(await queries.noteById(db, leaf)).toMatchObject({
+      folderId: folder,
+      parentId: null,
+    });
+    // Into a note that is not there: at the root, not lost.
+    await queries.moveNote(db, leaf, inside(crypto.randomUUID()));
+    expect(await queries.noteById(db, leaf)).toMatchObject(ROOT);
+  });
+
+  test("a note takes those inside it to the trash, and back", async () => {
+    const [top, middle, leaf, apart] = [
+      newNote(),
+      newNote(),
+      newNote(),
+      newNote(),
+    ];
+    await write(top, "haut");
+    await write(middle, "milieu", inside(top));
+    await write(leaf, "bas", inside(middle));
+    await write(apart, "à part", inside(top));
+    const { trashCount } = await queries.workspaceTree(db);
+    // Thrown alone, before the others.
+    await queries.trashNote(db, apart);
+    await queries.trashNote(db, top);
+    const trash = await queries.trashedNotes(db);
+    expect(trash.find((note) => note.id === top)?.inside).toBe(2);
+    expect(trash.find((note) => note.id === apart)?.inside).toBe(0);
+    expect(trash.some((note) => [middle, leaf].includes(note.id))).toBe(false);
+    // Two lines in the trash, two in its count.
+    expect((await queries.workspaceTree(db)).trashCount).toBe(trashCount + 2);
+
+    await queries.restoreNote(db, top);
+    const { notes } = await queries.workspaceTree(db);
+    expect(notes.find((note) => note.id === middle)).toMatchObject(inside(top));
+    expect(notes.find((note) => note.id === leaf)).toMatchObject(
+      inside(middle),
+    );
+    expect(notes.some((note) => note.id === apart)).toBe(false);
+    await queries.restoreNote(db, apart);
+    expect(await queries.noteById(db, apart)).toMatchObject(inside(top));
+  });
+
+  test("a note back without the one that held it goes to the root", async () => {
+    const [top, leaf] = [newNote(), newNote()];
+    await write(top, "haut");
+    await write(leaf, "bas", inside(top));
+    await queries.trashNote(db, leaf);
+    await queries.trashNote(db, top);
+    await queries.restoreNote(db, leaf);
+    expect(await queries.noteById(db, leaf)).toMatchObject({
+      ...ROOT,
+      trashed: false,
+    });
+    // And erasing the one that held it leaves it alone.
+    await queries.eraseNotes(db, await queries.deleteForever(db, top));
+    expect(await queries.noteById(db, top)).toBeNull();
+    expect(await queries.noteById(db, leaf)).toMatchObject({ trashed: false });
+  });
+
+  test("a deletion for good can be undone until the purge", async () => {
+    const [top, leaf] = [newNote(), newNote()];
+    await write(top, "haut");
+    await write(leaf, "bas", inside(top));
+    await queries.trashNote(db, top);
+    const before = await queries.trashedNotes(db);
+    const gone = await queries.deleteForever(db, top);
+    expect(gone.toSorted()).toEqual([top, leaf].toSorted());
+    // Sent again, its answer lost on the way: the same one.
+    const again = await queries.deleteForever(db, top);
+    expect(again.toSorted()).toEqual(gone.toSorted());
+    expect((await queries.trashedNotes(db)).some(({ id }) => id === top)).toBe(
+      false,
+    );
+    await queries.undoDelete(db, gone);
+    // As it was, dates included.
+    expect(await queries.trashedNotes(db)).toEqual(before);
+    // Undone twice (a second click), nothing moves.
+    await queries.undoDelete(db, gone);
+    expect(await queries.trashedNotes(db)).toEqual(before);
+  });
+
+  test("erasing one deletion leaves another to be undone", async () => {
+    const [first, second] = [newNote(), newNote()];
+    await write(first, "un");
+    await write(second, "deux");
+    await queries.trashNote(db, first);
+    await queries.trashNote(db, second);
+    const gone = await queries.deleteForever(db, first);
+    const kept = await queries.deleteForever(db, second);
+    await queries.eraseNotes(db, gone);
+    await queries.undoDelete(db, kept);
+    expect(await queries.noteById(db, first)).toBeNull();
+    expect(
+      (await queries.trashedNotes(db)).some(({ id }) => id === second),
+    ).toBe(true);
+    // Another one is only erased once its 30 days have passed.
+    await queries.eraseNotes(db, [second]);
+    expect(await queries.noteById(db, second)).toMatchObject({ trashed: true });
+  });
+
+  test("a deleted folder comes back with its folders and its notes", async () => {
+    const [top, inner] = [newFolder(), newFolder()];
+    const [direct, nested, deep] = [newNote(), newNote(), newNote()];
+    const folders = [
+      { id: top, name: "Maison", parentId: null },
+      { id: inner, name: "Cuisine", parentId: top },
+    ];
+    for (const folder of folders) {
+      await queries.createFolder(db, folder);
+    }
+    await write(direct, "directe", { folderId: top, parentId: null });
+    await write(nested, "dedans", inside(direct));
+    await write(deep, "plus bas", { folderId: inner, parentId: null });
+    const deleted = await queries.deleteFolder(db, top);
+    expect(deleted.notes).toHaveLength(3);
+    expect(await queries.noteById(db, nested)).toMatchObject({ trashed: true });
+    // As they were, whatever the window that asks for it knew of them.
+    expect(
+      deleted.folders.toSorted((a, b) => a.name.localeCompare(b.name)),
+    ).toEqual(folders.toReversed());
+    // The inner one first: the order does not matter.
+    await queries.restoreFolder(db, {
+      ...deleted,
+      folders: folders.toReversed(),
+    });
+    const tree = await queries.workspaceTree(db);
+    expect(tree.folders.filter(({ id }) => id === top || id === inner)).toEqual(
+      expect.arrayContaining(folders),
+    );
+    expect(tree.notes.find(({ id }) => id === direct)?.folderId).toBe(top);
+    expect(tree.notes.find(({ id }) => id === nested)).toMatchObject(
+      inside(direct),
+    );
+    expect(tree.notes.find(({ id }) => id === deep)?.folderId).toBe(inner);
   });
 
   test("search opens the notes in memory, accents and case aside", async () => {
@@ -305,7 +488,7 @@ describe.skipIf(!local)("queries, on the local database", () => {
     const word = `zebre${crypto.randomUUID().slice(0, 8)}`;
     await queries.saveNote(db, {
       content: `# Vacances\n\nCet été, un ${word.replace("e", "è")} au zoo.`,
-      folderId: null,
+      ...ROOT,
       id,
       version: 0,
     });
@@ -313,6 +496,21 @@ describe.skipIf(!local)("queries, on the local database", () => {
     expect(hits.map((hit) => hit.id)).toEqual([id]);
     expect(hits[0].snippet).toContain("au zoo");
     expect(await queries.searchNotes(db, "   ")).toEqual([]);
+  });
+
+  test("search reads what the note shows, not the images it holds", async () => {
+    const id = newNote();
+    const word = `q${crypto.randomUUID().slice(0, 8)}`;
+    await queries.saveNote(db, {
+      content: `# Jardin\n\n![Le **potager** ${word}](data:image/png;base64,${word}x)`,
+      ...ROOT,
+      id,
+      version: 0,
+    });
+    const found = async (query: string) =>
+      (await queries.searchNotes(db, query)).map((hit) => hit.id);
+    expect(await found(`potager ${word}`)).toEqual([id]);
+    expect(await found(`${word}x`)).toEqual([]);
   });
 
   test("sessions open, are used, and end", async () => {

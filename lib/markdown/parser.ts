@@ -1,12 +1,14 @@
 import markdownIt, {
   type Delimiter,
   type MarkdownIt,
+  type StateBlock,
   type StateCore,
   type StateInline,
   type Token,
 } from "markdown-it";
 import { MarkdownParser } from "prosemirror-markdown";
 import type { Node } from "prosemirror-model";
+import { noteIdOf } from "../notes";
 import { schema } from "./schema";
 
 /**
@@ -29,7 +31,7 @@ function taskLists(markdown: MarkdownIt) {
       }
       const first = inline.children?.[0];
       const box =
-        first?.type === "text" && /^\[([ xX])\](\s+|$)/.exec(first.content);
+        first?.type === "text" && /^\[([ xX])\]([ \t]+|$)/.exec(first.content);
       if (!(first && box)) {
         continue;
       }
@@ -125,15 +127,180 @@ function highlights(markdown: MarkdownIt) {
   });
 }
 
+const COLUMNS = /^:{3,}\s*columns$/;
+const COLUMN = /^:{3,}\s*column$/;
+const COLUMNS_END = /^:{3,}$/;
+/** What opens a block of code; not code inside a line, "``` x ```". */
+const CODE_FENCE = /^(`{3,}(?!.*`)|~{3,})/;
+
 /**
- * CommonMark with GitHub's tables, strikethrough and task lists, and the
- * highlighter's `==text==`. No HTML:
- * tags show as text. Web and mail addresses become links, but not bare
- * domain names ("node.js").
+ * Blocks side by side, in the fenced divs of Pandoc:
+ *
+ *     :::: columns
+ *     ::: column
+ *     …
+ *     :::
+ *     ::: column
+ *     …
+ *     :::
+ *     ::::
+ *
+ * Two columns at least, all of them closed, at the top of the note: anything
+ * else stays the text it is.
+ */
+function columns(markdown: MarkdownIt) {
+  const rule = (
+    state: StateBlock,
+    start: number,
+    end: number,
+    silent: boolean,
+  ) => {
+    const text = (line: number) =>
+      state.src
+        .slice(state.bMarks[line] + state.tShift[line], state.eMarks[line])
+        .trim();
+    if (state.level > 0 || !COLUMNS.test(text(start))) {
+      return false;
+    }
+    /**
+     * The line closing the column opened before `from`, past its code. Kept
+     * for the lines it went through: no line is read twice in a note.
+     */
+    state.env.columnEnds ??= new Map();
+    const known = state.env.columnEnds as Map<number, number | null>;
+    const closing = (from: number) => {
+      const passed: number[] = [];
+      let found: number | null = null;
+      let fence = "";
+      for (let line = from; line < end; line++) {
+        const opening = CODE_FENCE.exec(text(line))?.[1];
+        if (fence) {
+          if (opening?.startsWith(fence) && opening === text(line)) {
+            fence = "";
+          }
+          continue;
+        }
+        const before = known.get(line);
+        if (before !== undefined) {
+          found = before;
+          break;
+        }
+        passed.push(line);
+        if (opening) {
+          fence = opening;
+        } else if (COLUMNS_END.test(text(line))) {
+          found = line;
+          break;
+        }
+      }
+      for (const line of passed) {
+        known.set(line, found);
+      }
+      return found;
+    };
+    const found: { from: number; to: number }[] = [];
+    let line = start + 1;
+    for (; line < end && !COLUMNS_END.test(text(line)); line++) {
+      if (state.isEmpty(line)) {
+        continue;
+      }
+      const to = COLUMN.test(text(line)) ? closing(line + 1) : null;
+      if (to === null) {
+        return false;
+      }
+      found.push({ from: line + 1, to });
+      line = to;
+    }
+    if (line >= end || found.length < 2) {
+      return false;
+    }
+    if (silent) {
+      return true;
+    }
+    const { lineMax } = state;
+    state.push("columns_open", "div", 1);
+    for (const { from, to } of found) {
+      state.push("column_open", "div", 1);
+      state.lineMax = to;
+      state.md.block.tokenize(state, from, to);
+      state.push("column_close", "div", -1);
+    }
+    state.push("columns_close", "div", -1);
+    state.lineMax = lineMax;
+    state.line = line + 1;
+    return true;
+  };
+  markdown.block.ruler.before("fence", "columns", rule, {
+    alt: ["paragraph"],
+  });
+}
+
+/**
+ * `[Title](/notes/<id>)`, a link to another note, becomes one node, which
+ * shows that note's title. With words of its own, it has the title beside
+ * them, `[words](/notes/<id> "Title")`, and stays a plain link.
+ */
+function noteLinks(markdown: MarkdownIt) {
+  markdown.core.ruler.push("note_links", (state: StateCore) => {
+    for (const { children } of state.tokens) {
+      for (let i = 0; children && i < children.length; i++) {
+        const open = children[i];
+        if (open.type !== "link_open" || open.attrGet("title")) {
+          continue;
+        }
+        const id = noteIdOf(String(open.attrGet("href") ?? ""));
+        let end = i + 1;
+        while (children[end]?.type === "text") {
+          end++;
+        }
+        if (!(id && children[end]?.type === "link_close")) {
+          continue;
+        }
+        const link = new state.Token("note_link", "", 0);
+        link.attrSet("id", id);
+        link.content = children
+          .slice(i + 1, end)
+          .map((token) => token.content)
+          .join("");
+        children.splice(i, end + 1 - i, link);
+      }
+    }
+  });
+}
+
+/**
+ * An empty line kept in the note is written as a no-break space alone in its
+ * paragraph (serializer.ts): Markdown forgets the lines that hold nothing.
+ * It reads back empty, as does a line break ending a paragraph, kept the
+ * same way.
+ */
+function emptyLines(markdown: MarkdownIt) {
+  markdown.core.ruler.push("empty_lines", (state: StateCore) => {
+    for (const { children } of state.tokens) {
+      const last = children?.at(-1);
+      if (
+        last?.type === "text" &&
+        last.content.trim() === "" &&
+        (children?.length === 1 || children?.at(-2)?.type === "hardbreak")
+      ) {
+        children?.pop();
+      }
+    }
+  });
+}
+
+/**
+ * CommonMark with GitHub's tables, strikethrough and task lists, the
+ * highlighter's `==text==`, columns, and what the app adds inside a line:
+ * links to other notes and empty lines. No HTML: tags show as text. Web and
+ * mail addresses become links, but not bare domain names ("node.js").
  */
 const markdown = markdownIt("default", { html: false, linkify: true })
   .use(taskLists)
-  .use(highlights);
+  .use(highlights)
+  .use(columns)
+  .use(noteLinks)
+  .use(emptyLines);
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
 
 /** Whether a list holds no blank line between its items (from prosemirror-markdown). */
@@ -155,6 +322,8 @@ const align = (token: Token) => ({
 
 const parser = new MarkdownParser(schema, markdown, {
   blockquote: { block: "blockquote" },
+  columns: { block: "columns" },
+  column: { block: "column" },
   paragraph: { block: "paragraph" },
   list_item: {
     block: "list_item",
@@ -190,10 +359,17 @@ const parser = new MarkdownParser(schema, markdown, {
     getAttrs: (token) => ({
       src: String(token.attrGet("src") ?? ""),
       title: token.attrGet("title") || null,
-      alt: token.children?.[0]?.content || null,
+      alt: token.children?.map(({ content }) => content).join("") || null,
     }),
   },
   hardbreak: { node: "hard_break" },
+  note_link: {
+    node: "note_link",
+    getAttrs: (token) => ({
+      id: String(token.attrGet("id")),
+      title: token.content,
+    }),
+  },
   em: { mark: "em" },
   strong: { mark: "strong" },
   s: { mark: "strike" },
@@ -221,17 +397,23 @@ export function parseMarkdown(text: string): Node {
 
 /**
  * Whether pasted plain text is meant as Markdown: a heading, a list, a
- * quote, a fence, a table, a rule, or emphasis, code or a link inside a
- * line. Other text is pasted line by line, as typed.
+ * quote, a fence, a table, a rule, columns, or emphasis, code or a link
+ * inside a line. Other text is pasted line by line, as typed.
  */
 export function looksLikeMarkdown(text: string): boolean {
-  return (
-    /^ {0,3}(#{1,6}\s|>|[-*+]\s+\S|\d{1,9}[.)]\s+\S|```|~~~|\|.*\|\s*$)/m.test(
-      text,
-    ) ||
-    /^ {0,3}([-*_])( *\1){2,} *$/m.test(text) ||
-    /\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|==[^=\n]+==|`[^`\n]+`|!?\[[^\]\n]*\]\([^)\s]+\)/.test(
-      text,
-    )
-  );
+  return text.split("\n").some((whole) => {
+    // The start of a line says it, however long the line.
+    const line = whole.slice(0, LOOKED_AT);
+    return (
+      /^ {0,3}(#{1,6}\s|>|[-*+]\s+\S|\d{1,9}[.)]\s+\S|```|~~~|:{3,}\s*columns\s*$|\|.*\|\s*$)/.test(
+        line,
+      ) ||
+      /^ {0,3}([-*_])( *\1){2,} *$/.test(line) ||
+      /\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|==[^=]+==|`[^`]+`|!?\[[^\]]*\]\([^)\s]+\)/.test(
+        line,
+      )
+    );
+  });
 }
+
+const LOOKED_AT = 2000;

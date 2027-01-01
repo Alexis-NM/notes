@@ -1,9 +1,10 @@
 "use client";
 
 import { undo as undoCommand } from "prosemirror-history";
-import { EditorState } from "prosemirror-state";
+import { EditorState, Selection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import {
+  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
@@ -15,29 +16,32 @@ import {
 } from "react";
 import { Icon } from "@/components/Icon";
 import type { Anchor } from "@/components/place";
+import {
+  type Formatting,
+  formattingOf,
+  linkedNotes,
+  sameFormatting,
+  type TitleIcon,
+  titleIconOf,
+} from "@/lib/doc/reading";
 import { schema } from "@/lib/markdown/schema";
 import { serializeMarkdown } from "@/lib/markdown/serializer";
+import { BlockHandle } from "./BlockHandle";
+import { cursorMargins, followKeyboard } from "./caret";
 import styles from "./Editor.module.scss";
 import { EmojiPicker } from "./EmojiPicker";
 import { FormatBar } from "./FormatBar";
 import { IconPicker } from "./IconPicker";
 import { LinkBubble, type LinkInfo, linkInfo, sameLink } from "./LinkBubble";
+import { LinkPreview } from "./LinkPreview";
+import { NoteMenu } from "./NoteMenu";
+import { nodeViewsFor } from "./nodeViews";
+import type { NoteBook } from "./noteBook";
 import { SlashMenu } from "./SlashMenu";
-import {
-  documentOf,
-  emojiQuery,
-  type Formatting,
-  formattingOf,
-  nodeViews,
-  plugins,
-  REMOTE,
-  type Suggestion,
-  sameFormatting,
-  sameSuggestion,
-  slashQuery,
-  type TitleIcon,
-  titleIconOf,
-} from "./setup";
+import { documentOf, plugins, REMOTE } from "./setup";
+import { type Suggestion, sameSuggestion, suggestionAt } from "./suggestions";
+import { TableTools } from "./TableTools";
+import { Updates } from "./updates";
 
 /** What the page holding the editor can ask of it. */
 export interface EditorHandle {
@@ -49,17 +53,11 @@ export interface EditorHandle {
   /** Shows the server's text, as a change no one typed and undo skips. */
   replace(markdown: string): void;
   undo(): void;
-  /**
-   * The note's icon, the emoji opening its first line: null without one,
-   * undefined when the note takes none (read only, or opening with a list
-   * or code).
-   */
-  icon(): string | null | undefined;
-  /** Opens the sheet that chooses the note's icon, under its first line. */
-  chooseIcon(): void;
 }
 
 interface EditorProps {
+  /** Under the text, before the room left at its end. */
+  after?: ReactNode;
   autoFocus?: boolean;
   className?: string;
   /** false: read only (a note in the trash). */
@@ -68,8 +66,14 @@ interface EditorProps {
   initial: () => string;
   /** The editor's accessible name. */
   label: string;
+  /** The notes this one can link, in the private space. */
+  notes?: NoteBook;
   /** After each change of the text: `remote` when it came from replace(). */
   onChange?: (change: { remote: boolean }) => void;
+  /** The notes linked in the text, when they change. */
+  onLinks?: (ids: ReadonlySet<string>) => void;
+  /** A line, a table, deleted from its menu: where to offer to undo it. */
+  onRemoved?: (what: string) => void;
   placeholder: string;
   ref?: Ref<EditorHandle>;
 }
@@ -80,26 +84,31 @@ interface EditorProps {
  * the link under the cursor.
  */
 export function Editor({
+  after,
   autoFocus = false,
   className,
   editable = true,
   initial,
   label,
+  notes,
   onChange,
+  onLinks,
+  onRemoved,
   placeholder,
   ref,
 }: EditorProps) {
   const mount = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const getView = useCallback(() => view.current, []);
   // The text as it was when the editor went away: what is saved on leaving.
   const last = useRef<EditorState | null>(null);
+  const [updates] = useState(() => new Updates());
   const [link, setLink] = useState<LinkInfo | null>(null);
   const [editingLink, setEditingLink] = useState(false);
   const [focused, setFocused] = useState(false);
-  // The ":word" or "/word" before the cursor, and what the keys do while
-  // its list shows.
-  const [emoji, setEmoji] = useState<Suggestion | null>(null);
-  const [slash, setSlash] = useState<Suggestion | null>(null);
+  // The ":word", "/word" or "[[words" before the cursor, and what the keys
+  // do while its list shows.
+  const [typed, setTyped] = useState<Suggestion | null>(null);
   const suggestionKeys = useRef<((event: KeyboardEvent) => boolean) | null>(
     null,
   );
@@ -147,6 +156,18 @@ export function Editor({
   };
 
   const changed = useEffectEvent((remote: boolean) => onChange?.({ remote }));
+  /** The notes linked, as last told: their ids, in a row. */
+  const told = useRef<string | null>(null);
+  const tellLinks = useEffectEvent((doc: EditorState["doc"]) => {
+    if (onLinks) {
+      const ids = linkedNotes(doc);
+      const key = [...ids].join(" ");
+      if (key !== told.current) {
+        told.current = key;
+        onLinks(ids);
+      }
+    }
+  });
   const create = useEffectEvent(
     (node: HTMLElement, from: EditorState | null) => {
       const instance: EditorView = new EditorView(node, {
@@ -163,13 +184,9 @@ export function Editor({
           instance.updateState(instance.state.apply(tr));
           const next = linkInfo(instance);
           setLink((current) => (sameLink(current, next) ? current : next));
-          const typed = emojiQuery(instance.state);
-          setEmoji((current) =>
-            sameSuggestion(current, typed) ? current : typed,
-          );
-          const block = slashQuery(instance.state);
-          setSlash((current) =>
-            sameSuggestion(current, block) ? current : block,
+          const words = suggestionAt(instance.state, notes !== undefined);
+          setTyped((current) =>
+            sameSuggestion(current, words) ? current : words,
           );
           const selected = formattingOf(instance.state);
           setFormatting((current) =>
@@ -180,8 +197,10 @@ export function Editor({
             setTitle((current) =>
               sameTitle(current, first) ? current : first,
             );
+            tellLinks(instance.state.doc);
             changed(tr.getMeta(REMOTE) === true);
           }
+          updates.tell();
         },
         editable: () => editable,
         handleDOMEvents: {
@@ -195,15 +214,19 @@ export function Editor({
               )
             ) {
               setFocused(false);
+              // Once the focus has gone.
+              setTimeout(() => updates.tell());
             }
             return false;
           },
           focus: () => {
             setFocused(true);
+            setTimeout(() => updates.tell());
             return false;
           },
-          // A click on the note's icon changes it: the press leaves the cursor where it is, the click opens the sheet
-          // (opened on the press, the release would close it at once).
+          // A click on the note's icon changes it: the press leaves the
+          // cursor where it is, the click opens the sheet (opened on the
+          // press, the release would close it at once).
           mousedown: (current, event) => {
             if (event.button === 0) {
               setPressing(true);
@@ -224,12 +247,15 @@ export function Editor({
             return true;
           },
         },
-        nodeViews,
+        nodeViews: nodeViewsFor(notes),
+        scrollMargin: cursorMargins,
+        scrollThreshold: cursorMargins,
         state:
           from ??
           EditorState.create({
             doc: documentOf(initial()),
             plugins: plugins({
+              notes,
               onSuggestionKey: (event) =>
                 suggestionKeys.current?.(event) ?? false,
               onLink: () => setEditingLink(true),
@@ -256,6 +282,7 @@ export function Editor({
     last.current = null;
     view.current = instance;
     setTitle(titleIconOf(instance.state.doc));
+    tellLinks(instance.state.doc);
     // The text shown, as a change no one typed: counts can start.
     changed(true);
     return () => {
@@ -266,8 +293,7 @@ export function Editor({
       // the cursor any more (the new view tells again when it shows).
       setFocused(false);
       setLink(null);
-      setEmoji(null);
-      setSlash(null);
+      setTyped(null);
       setFormatting(null);
       setChoosing(null);
     };
@@ -279,6 +305,8 @@ export function Editor({
     window.addEventListener("mouseup", release);
     return () => window.removeEventListener("mouseup", release);
   }, []);
+
+  useEffect(() => followKeyboard(getView), [getView]);
 
   useEffect(() => {
     view.current?.setProps({ editable: () => editable });
@@ -304,7 +332,9 @@ export function Editor({
       focus: () => view.current?.focus(),
       markdown() {
         const state = view.current?.state ?? last.current;
-        return state ? serializeMarkdown(state.doc) : "";
+        return state
+          ? serializeMarkdown(state.doc, (id) => notes?.titleOf(id))
+          : "";
       },
       replace(markdown) {
         const current = view.current;
@@ -329,27 +359,14 @@ export function Editor({
           current.focus();
         }
       },
-      icon() {
-        const current = view.current;
-        return current?.editable
-          ? titleIconOf(current.state.doc)?.icon
-          : undefined;
-      },
-      chooseIcon() {
-        const current = view.current;
-        if (current && titleIconOf(current.state.doc)) {
-          const at = current.coordsAtPos(1);
-          chooseIcon({ bottom: at.bottom, left: at.left, top: at.top });
-        }
-      },
     }),
-    [chooseIcon],
+    [notes],
   );
 
   return (
     <div className={[styles.editor, className].filter(Boolean).join(" ")}>
-      {/* Above the first line, under the mouse. On a touch screen, the
-          note's menu offers it. */}
+      {/* Above the first line, under the mouse. Everywhere, an emoji typed
+          there does the same. */}
       {editable && title && !title.icon && (
         <button
           aria-expanded={choosing !== null}
@@ -368,12 +385,29 @@ export function Editor({
         </button>
       )}
       <div ref={mount} />
+      {after}
+      {after && (
+        // biome-ignore lint/a11y/noStaticElementInteractions: the room under the text, where a click goes on writing, as in the text's own.
+        <div
+          className={styles.rest}
+          onMouseDown={(event) => {
+            const current = view.current;
+            if (current?.editable) {
+              event.preventDefault();
+              const { doc, tr } = current.state;
+              current.dispatch(tr.setSelection(Selection.atEnd(doc)));
+              current.focus();
+            }
+          }}
+        />
+      )}
       {(editingLink || (focused && link && !formatting)) && (
         <LinkBubble
           editing={editingLink}
-          getView={() => view.current}
+          getView={getView}
           key={editingLink ? `edit ${link?.from}` : "view"}
           link={link}
+          notes={notes}
           onDone={() => {
             setEditingLink(false);
             view.current?.focus();
@@ -381,28 +415,57 @@ export function Editor({
           onEdit={() => setEditingLink(true)}
         />
       )}
-      {focused && emoji && editable && (
+      <LinkPreview
+        getView={getView}
+        notes={notes}
+        quiet={editingLink || (focused && link !== null)}
+      />
+      {focused && typed?.kind === "emoji" && editable && (
         <EmojiPicker
-          getView={() => view.current}
-          key={emoji.from}
+          getView={getView}
+          key={typed.from}
           keys={suggestionKeys}
-          query={emoji}
+          query={typed}
         />
       )}
-      {focused && slash && editable && (
+      {focused && typed?.kind === "block" && editable && (
         <SlashMenu
-          getView={() => view.current}
-          key={slash.from}
+          getView={getView}
+          key={typed.from}
           keys={suggestionKeys}
-          query={slash}
+          notes={notes}
+          query={typed}
+        />
+      )}
+      {focused && typed?.kind === "note" && notes && editable && (
+        <NoteMenu
+          getView={getView}
+          key={typed.from}
+          keys={suggestionKeys}
+          notes={notes}
+          query={typed}
         />
       )}
       {focused && formatting && editable && !editingLink && !pressing && (
         <FormatBar
           formatting={formatting}
-          getView={() => view.current}
+          getView={getView}
           onLink={() => setEditingLink(true)}
         />
+      )}
+      {editable && (
+        <>
+          <BlockHandle
+            getView={getView}
+            onRemoved={() => onRemoved?.("Ligne supprimée.")}
+            updates={updates}
+          />
+          <TableTools
+            getView={getView}
+            onRemoved={() => onRemoved?.("Tableau supprimé.")}
+            updates={updates}
+          />
+        </>
       )}
       {choosing && (
         <IconPicker

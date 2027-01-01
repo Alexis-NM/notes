@@ -3,7 +3,8 @@
 
 import { foldEmoji as fold } from "./emoji";
 
-export type BlockKind =
+/** What a line can become, or get after it. */
+export type LineBlock =
   | "paragraph"
   | "h1"
   | "h2"
@@ -14,7 +15,17 @@ export type BlockKind =
   | "quote"
   | "code"
   | "rule"
-  | "table";
+  | "table"
+  | "columns2"
+  | "columns3";
+
+/** Offered where there are other notes: one inside this one, or a link. */
+export type NoteBlock = "page" | "link";
+
+export type BlockKind = LineBlock | NoteBlock;
+
+export const isNoteBlock = (kind: BlockKind): kind is NoteBlock =>
+  kind === "page" || kind === "link";
 
 export interface Block {
   kind: BlockKind;
@@ -65,8 +76,32 @@ export const BLOCKS: readonly Block[] = [
   {
     kind: "table",
     label: "Tableau",
+    markdown: "| |",
+    words: "table grille",
+  },
+  {
+    kind: "columns2",
+    label: "2 colonnes",
     markdown: "",
-    words: "table grille colonnes",
+    words: "deux colonnes cote a cote columns",
+  },
+  {
+    kind: "columns3",
+    label: "3 colonnes",
+    markdown: "",
+    words: "trois colonnes cote a cote columns",
+  },
+  {
+    kind: "page",
+    label: "Note à l'intérieur",
+    markdown: "",
+    words: "note sous-page page wiki nouvelle dedans",
+  },
+  {
+    kind: "link",
+    label: "Lien vers une note",
+    markdown: "[[",
+    words: "lien note wiki link mention",
   },
 ];
 
@@ -88,6 +123,22 @@ export function searchBlocks(query: string): Block[] {
   const first = (block: Block) =>
     fold(block.label).startsWith(terms.join(" ")) ? 0 : 1;
   return found.sort((a, b) => first(a) - first(b));
+}
+
+/**
+ * The words typed at the end of `before` to link another note: after "[[",
+ * or after "@" at the start of a word, one key on most keyboards. How long
+ * they are, sign included.
+ */
+export function noteQueryAt(
+  before: string,
+): { length: number; query: string } | null {
+  const brackets = /\[\[([^[\]\ufffc]{0,60})$/.exec(before);
+  if (brackets) {
+    return { length: brackets[0].length, query: brackets[1] };
+  }
+  const at = /(?:^|\s)@((?:[^\s@[\]\ufffc][^@[\]\ufffc]{0,40})?)$/.exec(before);
+  return at ? { length: at[1].length + 1, query: at[1] } : null;
 }
 
 /**

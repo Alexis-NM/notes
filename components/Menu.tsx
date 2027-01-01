@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import {
+  type ComponentProps,
   type KeyboardEvent,
-  type MouseEvent,
   type ReactNode,
   type ToggleEvent,
   useEffect,
@@ -30,14 +30,17 @@ export function Menu({
   className,
   icon,
   label,
-  onOpen,
+  onToggle,
+  trigger: triggerProps,
 }: {
   align?: "start" | "end";
   children: ReactNode;
   className?: string;
   icon: IconName;
   label: string;
-  onOpen?: () => void;
+  onToggle?: (open: boolean) => void;
+  /** More for its button: one that can also be dragged, say. */
+  trigger?: ComponentProps<"button">;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -78,7 +81,6 @@ export function Menu({
     if (event.newState !== "open" || !(button && popover)) {
       return;
     }
-    onOpen?.();
     const anchor = button.getBoundingClientRect();
     const style = popover.style;
     if (anchor.bottom > window.innerHeight * 0.6) {
@@ -139,6 +141,7 @@ export function Menu({
         popoverTarget={id}
         ref={trigger}
         title={label}
+        {...triggerProps}
         type="button"
       >
         <Icon name={icon} />
@@ -149,7 +152,10 @@ export function Menu({
         id={id}
         onBeforeToggle={place}
         onKeyDown={navigate}
-        onToggle={(event) => setOpen(event.newState === "open")}
+        onToggle={(event) => {
+          setOpen(event.newState === "open");
+          onToggle?.(event.newState === "open");
+        }}
         popover="auto"
         ref={menu}
         role="menu"
@@ -164,45 +170,31 @@ export function Menu({
 const closeMenu = (element: HTMLElement) =>
   element.closest<HTMLElement>("[popover]")?.hidePopover();
 
-/**
- * An action of a menu. With `confirm`, a first click asks, in place, and a
- * second acts: for what cannot be undone.
- */
+/** An action of a menu. */
 export function MenuItem({
   children,
-  confirm,
   disabled,
   icon,
   onSelect,
 }: {
   children: ReactNode;
-  confirm?: string;
   disabled?: boolean;
   icon?: IconName;
   onSelect: () => void;
 }) {
-  const [asking, setAsking] = useState(false);
-  const select = (event: MouseEvent<HTMLButtonElement>) => {
-    if (confirm && !asking) {
-      setAsking(true);
-      return;
-    }
-    closeMenu(event.currentTarget);
-    setAsking(false);
-    onSelect();
-  };
   return (
     <button
       className={styles.item}
-      data-asking={asking || undefined}
       disabled={disabled}
-      onBlur={() => setAsking(false)}
-      onClick={select}
+      onClick={(event) => {
+        closeMenu(event.currentTarget);
+        onSelect();
+      }}
       role="menuitem"
       type="button"
     >
       {icon && <Icon name={icon} />}
-      <span>{asking ? confirm : children}</span>
+      <span>{children}</span>
     </button>
   );
 }

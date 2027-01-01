@@ -61,15 +61,23 @@
 }
 
 .item {
+  @include dash;
+  // Its indentation, in a tree (Palette.tsx).
+  --indent: calc(var(--depth, 0) * 1rem);
   display: grid;
   gap: 0.125rem;
-  padding: $space-2 $space-3;
+  padding: $space-2 $space-3 $space-2 calc(#{$space-3} + var(--indent));
   border-radius: $radius;
   font-size: $text-sm;
   cursor: pointer;
 
+  &::before {
+    left: calc(#{$space-2} + var(--indent));
+  }
+
   &[aria-selected="true"] {
-    background: var(--hover);
+    @include dashed;
+    padding-left: calc(1.5rem + var(--indent));
   }
 
   &[aria-disabled="true"] {

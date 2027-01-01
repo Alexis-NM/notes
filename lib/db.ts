@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import { db, quietlyRun } from "./connection";
 import * as queries from "./queries";
 import { verifySession } from "./session";
@@ -19,22 +20,35 @@ function checked<Args extends unknown[], Result>(
   };
 }
 
+/** A reading that failed: the database unreachable, most often. */
+export type Unread = "unread";
+
+/**
+ * A reading for a page, which goes on without it: read again in vain on
+ * coming back to a tab, what is on screen stays. The way to the login is not
+ * a failure.
+ */
+export const orUnread = <T>(reading: Promise<T>): Promise<T | Unread> =>
+  reading.catch((error: unknown) => {
+    unstable_rethrow(error);
+    return "unread" as const;
+  });
+
 export const workspaceTree = checked("workspaceTree", queries.workspaceTree);
 export const noteById = checked("noteById", queries.noteById);
 export const saveNote = checked("saveNote", queries.saveNote);
 export const moveNote = checked("moveNote", queries.moveNote);
 export const trashNote = checked("trashNote", queries.trashNote);
 export const restoreNote = checked("restoreNote", queries.restoreNote);
-export const deleteNoteForever = checked(
-  "deleteNoteForever",
-  queries.deleteNoteForever,
-);
-export const emptyTrash = checked("emptyTrash", queries.emptyTrash);
+export const deleteForever = checked("deleteForever", queries.deleteForever);
+export const undoDelete = checked("undoDelete", queries.undoDelete);
+export const eraseNotes = checked("eraseNotes", queries.eraseNotes);
 export const trashedNotes = checked("trashedNotes", queries.trashedNotes);
 export const createFolder = checked("createFolder", queries.createFolder);
 export const renameFolder = checked("renameFolder", queries.renameFolder);
 export const moveFolder = checked("moveFolder", queries.moveFolder);
 export const deleteFolder = checked("deleteFolder", queries.deleteFolder);
+export const restoreFolder = checked("restoreFolder", queries.restoreFolder);
 export const searchNotes = checked("searchNotes", queries.searchNotes);
 export const openSessions = checked("openSessions", queries.openSessions);
 export const recentLoginFailures = checked(

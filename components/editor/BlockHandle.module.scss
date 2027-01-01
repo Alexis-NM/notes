@@ -1,0 +1,90 @@
+@use "styles" as *;
+
+// In the margin, on the left of the line under the mouse. For a finger, on
+// the right of the line being written: far from the boxes of the tasks, and
+// from the edge that goes back a page.
+.handle {
+  position: absolute;
+  left: var(--left);
+  z-index: 4;
+  translate: calc(-100% - 0.125rem) -50%;
+  animation: appear 120ms ease-out;
+
+  > button {
+    width: 1.125rem;
+    min-width: 0;
+    height: 1.625rem;
+    min-height: 0;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  @media (pointer: coarse) {
+    right: calc(-1 * #{$space-4});
+    left: auto;
+    translate: 0 -50%;
+
+    > button {
+      width: 1.75rem;
+      height: 2.75rem;
+    }
+  }
+
+  @include screen-only;
+}
+
+// What it holds, as it reads, under the pointer.
+.sheet {
+  @include paper;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  max-height: 9rem;
+  padding: $space-1 $space-3;
+  overflow: hidden;
+  opacity: 0.94;
+  pointer-events: none;
+}
+
+// Where it goes: between two lines, or beside a block.
+.drop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  height: 3px;
+  margin-top: -1.5px;
+  background: var(--orange);
+  border-radius: 2px;
+  pointer-events: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 9px;
+    height: 9px;
+    border: 3px solid var(--orange);
+    border-radius: 50%;
+    background: var(--bg);
+    translate: -50% -50%;
+  }
+
+  &[data-kind="beside"] {
+    width: 3px;
+    margin: 0;
+
+    &::before {
+      top: 0;
+      left: 50%;
+    }
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

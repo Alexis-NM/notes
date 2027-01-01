@@ -6,7 +6,7 @@ import { type Emoji, searchEmoji } from "@/lib/emoji";
 import styles from "./Editor.module.scss";
 import { useEmojiEntries } from "./emojiEntries";
 import { type SuggestionKeys, SuggestionList } from "./SuggestionList";
-import type { Suggestion } from "./setup";
+import type { Suggestion } from "./suggestions";
 
 /** How many emojis the list offers: few enough to fit above a keyboard. */
 const SHOWN = 6;

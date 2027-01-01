@@ -1,14 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import {
   cleanName,
+  excerptOf,
   fileName,
   fold,
   iconSpan,
   isContent,
+  isFolder,
   isFolderName,
   isId,
+  isListOf,
+  isPlace,
   isVersion,
+  noteIdOf,
+  notePath,
   plainLine,
+  plainText,
   snippetOf,
   splitAtMatch,
   splitIcon,
@@ -53,6 +60,48 @@ describe("checks", () => {
     expect(isVersion(1.5)).toBe(false);
     expect(isVersion("1")).toBe(false);
     expect(isVersion(2 ** 31)).toBe(false);
+  });
+});
+
+describe("places and addresses", () => {
+  const id = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed";
+
+  test("isPlace wants one place at most, folder or note", () => {
+    expect(isPlace({ folderId: null, parentId: null })).toBe(true);
+    expect(isPlace({ folderId: id, parentId: null })).toBe(true);
+    expect(isPlace({ folderId: null, parentId: id })).toBe(true);
+    for (const value of [
+      null,
+      "x",
+      {},
+      { folderId: id },
+      { folderId: id, parentId: id },
+      { folderId: "x", parentId: null },
+    ]) {
+      expect(isPlace(value)).toBe(false);
+    }
+  });
+
+  test("isListOf checks every item, and isFolder a folder", () => {
+    const folder = { id, name: "Maison", parentId: null };
+    expect(isListOf([folder], isFolder)).toBe(true);
+    expect(isListOf([], isFolder)).toBe(true);
+    expect(isListOf([folder, null], isFolder)).toBe(false);
+    expect(isListOf([{ ...folder, name: " " }], isFolder)).toBe(false);
+    expect(isListOf("ab", isId)).toBe(false);
+  });
+
+  test("a note's address leads back to it, and no other does", () => {
+    expect(noteIdOf(notePath(id))).toBe(id);
+    for (const path of [
+      "/notes/trash",
+      "/notes",
+      `/notes/${id}/x`,
+      `/notes/${id}?folder=${id}`,
+      `https://example.com/notes/${id}`,
+    ]) {
+      expect(noteIdOf(path)).toBeNull();
+    }
   });
 });
 
@@ -139,6 +188,48 @@ describe("titleOf", () => {
   });
 });
 
+describe("plainText", () => {
+  test("reads as the note does, without what it does not show", () => {
+    expect(
+      plainText(
+        "# Plan\n\n![Le jardin](data:image/webp;base64,UklGRabc==)\n\nVoir [Semis](/notes/3f2b8c1a-9d4e-4f6a-8b7c-1a2b3c4d5e6f).\n\n::: column",
+      ),
+    ).toBe("Plan Le jardin Voir Semis.");
+    // A letter written as a sign beside bold words (serializer.ts).
+    expect(plainText("**Note :**&#116;exte, \\&#35; \\*")).toBe(
+      "Note :texte, &#35; *",
+    );
+  });
+
+  test("pairs the signs of a long line, and keeps all its words", () => {
+    const words = plainText(`${"un **mot** ".repeat(1000)}fin`);
+    expect(words).toBe(`${"un mot ".repeat(1000)}fin`);
+    expect(plainText("x".repeat(5000))).toHaveLength(5000);
+  });
+
+  test("takes no time over a line made to be slow", () => {
+    const blanks = " ".repeat(100_000);
+    for (const line of [
+      "[".repeat(100_000),
+      "![".repeat(50_000),
+      "*a ".repeat(50_000),
+      "==a ".repeat(50_000),
+      "<http:".repeat(20_000),
+      `-${blanks}x`,
+      `:::${blanks}x`,
+      `| a${blanks}x`,
+      `${blanks}x`,
+    ]) {
+      const start = performance.now();
+      titleOf(line);
+      plainText(`# T\n\n${line}`);
+      excerptOf(line);
+      // Seconds, when each sign is tried against all the rest.
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
+  });
+});
+
 describe("search", () => {
   test("fold lowercases and drops accents, keeping where each letter was", () => {
     const { folded, from } = fold("Été à Noël");
@@ -149,7 +240,7 @@ describe("search", () => {
 
   test("snippetOf shows plain text around the first match", () => {
     const content = `# Voyage\n\nNous partirons **cet été** vers la mer, ${"puis ".repeat(30)}la fin.`;
-    const snippet = snippetOf(content, "ETE");
+    const snippet = snippetOf(plainText(content), "ETE");
     expect(snippet).toContain("cet été vers la mer");
     expect(snippet.endsWith("…")).toBe(true);
     expect(snippetOf(content, "absent")).toBe("");
@@ -189,5 +280,35 @@ describe("splitAtMatch", () => {
     ]);
     expect(splitAtMatch("Un été", "hiver")).toBeNull();
     expect(splitAtMatch("Un été", " ")).toBeNull();
+  });
+});
+
+describe("excerptOf", () => {
+  test("takes the first lines, whole", () => {
+    expect(excerptOf("# Titre\n\nTexte")).toBe("# Titre\n\nTexte");
+    const long = Array.from({ length: 60 }, (_, i) => `ligne ${i}`).join("\n");
+    expect(excerptOf(long).split("\n")).toHaveLength(24);
+    const wide = ["a".repeat(700), "b".repeat(700)].join("\n\n");
+    expect(excerptOf(wide)).toBe("a".repeat(700));
+    expect(excerptOf("c".repeat(5000))).toHaveLength(1200);
+    expect(excerptOf("")).toBe("");
+  });
+
+  test("leaves out the fences of columns", () => {
+    expect(
+      excerptOf(
+        ":::: columns\n::: column\n\ngauche\n\n:::\n::: column\n\ndroite\n\n:::\n::::",
+      ).replace(/\n+/g, " "),
+    ).toBe("gauche droite");
+  });
+});
+
+describe("plainLine and columns", () => {
+  test("a fence of columns says nothing of the note", () => {
+    expect(plainLine(":::: columns")).toBe("");
+    expect(plainLine("::: column")).toBe("");
+    expect(plainLine(":::")).toBe("");
+    expect(titleOf(":::: columns\n::: column\n\nGauche")).toBe("Gauche");
+    expect(plainLine("::: autre chose")).toBe("::: autre chose");
   });
 });

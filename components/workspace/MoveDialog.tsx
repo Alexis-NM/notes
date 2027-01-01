@@ -2,21 +2,30 @@
 
 import { useMemo, useState } from "react";
 import { moveFolder, moveNote } from "@/app/notes/actions";
-import { fold } from "@/lib/notes";
-import { contents, folderPath, subtree } from "@/lib/workspace";
+import { fold, type Place, ROOT, UNTITLED } from "@/lib/notes";
+import {
+  contents,
+  findNotes,
+  folderPath,
+  pathName,
+  subtree,
+} from "@/lib/workspace";
 import { useTree, useWorkspace } from "./context";
 import { Palette, type PaletteItem } from "./Palette";
 
 /** What is being moved, and where it is now. */
 export type MoveTarget =
-  | { folderId: string | null; id: string; kind: "note" }
+  | { id: string; kind: "note"; place: Place }
   | { id: string; kind: "folder"; parentId: string | null };
 
-const ROOT = "root";
+const AT_ROOT = "root";
+/** How many notes a search offers to go into. */
+const NOTES = 20;
 
 /**
- * "Déplacer…": every folder, as a tree, and the root first. Where the thing
- * already is, and for a folder itself and its subfolders, cannot be picked.
+ * "Déplacer…": every folder, as a tree, and the root first; for a note, a
+ * search also finds the notes it can go into. Where the thing already is,
+ * and itself with what it holds, cannot be picked.
  */
 export function MoveDialog({
   onClose,
@@ -33,7 +42,10 @@ export function MoveDialog({
     if (!target) {
       return [];
     }
-    const here = target.kind === "note" ? target.folderId : target.parentId;
+    const from =
+      target.kind === "note"
+        ? target.place
+        : { folderId: target.parentId, parentId: null };
     const inside =
       target.kind === "folder"
         ? subtree(tree.folders, target.id)
@@ -55,7 +67,7 @@ export function MoveDialog({
                   .map((f) => f.name)
                   .join(" / ") || undefined
               : undefined,
-            disabled: folder.id === here,
+            disabled: folder.id === from.folderId,
             id: folder.id,
             label: folder.name,
           });
@@ -64,9 +76,25 @@ export function MoveDialog({
       }
     };
     if (!needle) {
-      list.push({ disabled: here === null, id: ROOT, label: "À la racine" });
+      list.push({
+        disabled: (from.folderId ?? from.parentId) === null,
+        id: AT_ROOT,
+        label: "À la racine",
+      });
     }
     walk(null, needle ? 0 : 1);
+    if (target.kind === "note" && needle) {
+      const own = subtree(tree.notes, target.id);
+      const others = tree.notes.filter((note) => !own.has(note.id));
+      for (const note of findNotes(others, query, NOTES)) {
+        list.push({
+          detail: `Dans la note${prefixed(pathName(tree, note))}`,
+          disabled: note.id === from.parentId,
+          id: note.id,
+          label: note.title || UNTITLED,
+        });
+      }
+    }
     return list;
   }, [target, tree, query]);
 
@@ -77,7 +105,11 @@ export function MoveDialog({
 
   return (
     <Palette
-      empty="Aucun dossier de ce nom."
+      empty={
+        target?.kind === "folder"
+          ? "Aucun dossier de ce nom."
+          : "Aucun dossier ni note de ce nom."
+      }
       items={items}
       label={
         target?.kind === "folder" ? "Déplacer le dossier" : "Déplacer la note"
@@ -87,15 +119,21 @@ export function MoveDialog({
         if (!target) {
           return;
         }
-        const to = item.id === ROOT ? null : item.id;
         close();
         if (target.kind === "note") {
+          const to: Place =
+            item.id === AT_ROOT
+              ? ROOT
+              : tree.folders.some((folder) => folder.id === item.id)
+                ? { folderId: item.id, parentId: null }
+                : { folderId: null, parentId: item.id };
           change(
-            { folderId: to, id: target.id, type: "moveNote" },
+            { id: target.id, place: to, type: "moveNote" },
             () => moveNote(target.id, to),
             "La note n'a pas pu être déplacée.",
           );
         } else {
+          const to = item.id === AT_ROOT ? null : item.id;
           change(
             { id: target.id, parentId: to, type: "moveFolder" },
             () => moveFolder(target.id, to),
@@ -105,8 +143,14 @@ export function MoveDialog({
       }}
       onQuery={setQuery}
       open={target !== null}
-      placeholder="Vers quel dossier ?"
+      placeholder={
+        target?.kind === "folder"
+          ? "Vers quel dossier ?"
+          : "Vers quel dossier, ou dans quelle note ?"
+      }
       query={query}
     />
   );
 }
+
+const prefixed = (path: string) => (path ? ` · ${path}` : "");

@@ -4,45 +4,52 @@ import { refresh } from "next/cache";
 import * as db from "@/lib/db";
 import {
   cleanName,
+  type Folder,
   invalid,
   isContent,
+  isFolder,
   isFolderName,
   isId,
   isIdOrNull,
+  isListOf,
+  isPlace,
   isVersion,
   type SaveResult,
 } from "@/lib/notes";
+import type { DeletedFolder } from "@/lib/queries";
 
 // Arguments come from the browser: they are checked like any input. The
 // session is checked by every function of lib/db.ts these call. The changes
 // to the tree end with refresh(): the sidebar is read again, with them.
 
-/** The note's content, made from `version` of it (0 creates it). */
+/**
+ * The note's content, made from `version` of it (0 creates it). A page open
+ * since before notes could hold others says nothing of a parent: none.
+ */
 export async function saveNote(request: {
   content: unknown;
   folderId: unknown;
   id: unknown;
+  parentId?: unknown;
   version: unknown;
 }): Promise<SaveResult> {
-  const { content, folderId, id, version } = request;
+  const { content, folderId, id, parentId = null, version } = request;
+  const place = { folderId, parentId };
   if (
-    !(
-      isId(id) &&
-      isContent(content) &&
-      isVersion(version) &&
-      isIdOrNull(folderId)
-    )
+    !(isId(id) && isContent(content) && isVersion(version) && isPlace(place)) ||
+    place.parentId === id
   ) {
     invalid();
   }
-  return db.saveNote({ content, folderId, id, version });
+  return db.saveNote({ ...place, content, id, version });
 }
 
-export async function moveNote(id: unknown, folderId: unknown) {
-  if (!(isId(id) && isIdOrNull(folderId))) {
+/** Refused by the database when it would put the note inside itself. */
+export async function moveNote(id: unknown, to: unknown) {
+  if (!(isId(id) && isPlace(to)) || to.parentId === id) {
     invalid();
   }
-  await db.moveNote(id, folderId);
+  await db.moveNote(id, { folderId: to.folderId, parentId: to.parentId });
   refresh();
 }
 
@@ -62,17 +69,33 @@ export async function restoreNote(id: unknown) {
   refresh();
 }
 
-export async function deleteNoteForever(id: unknown) {
-  if (!isId(id)) {
+/**
+ * Deletes a note of the trash for good, or all of them with null. The notes
+ * answered can still be taken back (undoDelete), until they are erased.
+ */
+export async function deleteForever(id: unknown): Promise<string[]> {
+  if (!isIdOrNull(id)) {
     invalid();
   }
-  await db.deleteNoteForever(id);
+  const ids = await db.deleteForever(id);
+  refresh();
+  return ids;
+}
+
+export async function undoDelete(ids: unknown) {
+  if (!isListOf(ids, isId)) {
+    invalid();
+  }
+  await db.undoDelete(ids);
   refresh();
 }
 
-export async function emptyTrash() {
-  await db.emptyTrash();
-  refresh();
+/** Once a deletion can no longer be undone: its notes are erased. */
+export async function eraseNotes(ids: unknown) {
+  if (!isListOf(ids, isId)) {
+    invalid();
+  }
+  await db.eraseNotes(ids);
 }
 
 export async function createFolder(
@@ -104,11 +127,38 @@ export async function moveFolder(id: unknown, parentId: unknown) {
   refresh();
 }
 
-export async function deleteFolder(id: unknown) {
+/** Answers what restoreFolder needs to undo it. */
+export async function deleteFolder(id: unknown): Promise<DeletedFolder> {
   if (!isId(id)) {
     invalid();
   }
-  await db.deleteFolder(id);
+  const deleted = await db.deleteFolder(id);
+  refresh();
+  return deleted;
+}
+
+export async function restoreFolder(request: {
+  folders: unknown;
+  notes: unknown;
+}) {
+  const { folders, notes } = request;
+  const isNote = (value: unknown): value is DeletedFolder["notes"][number] => {
+    const note = value as Record<string, unknown> | null;
+    return isId(note?.id) && isIdOrNull(note?.folderId);
+  };
+  if (!(isListOf(folders, isFolder) && isListOf(notes, isNote))) {
+    invalid();
+  }
+  await db.restoreFolder({
+    folders: folders.map(
+      ({ id, name, parentId }): Folder => ({
+        id,
+        name: cleanName(name),
+        parentId,
+      }),
+    ),
+    notes: notes.map(({ folderId, id }) => ({ folderId, id })),
+  });
   refresh();
 }
 

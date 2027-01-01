@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 // Without nonces, which need every page rendered at request time: the public
 // page stays static. What it closes: loading or calling anything outside the
 // site (no remote image either: a note's images hosted elsewhere are not
-// loaded, see components/editor/setup.ts), sending a form elsewhere, and
+// loaded, see components/editor/nodeViews.ts), sending a form elsewhere, and
 // showing the site in a frame.
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -59,6 +59,8 @@ const PRIVATE_HEADERS = [
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // In development, away from the trash, at the foot of the sidebar.
+  devIndicators: { position: "bottom-right" },
   partialPrefetching: true,
   poweredByHeader: false,
   // Nothing to transform, and the Hobby plan counts transformations.

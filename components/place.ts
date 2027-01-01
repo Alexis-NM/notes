@@ -4,6 +4,23 @@
 /** The least room left between a floating sheet and the edges of the window. */
 export const MARGIN = 8;
 
+/**
+ * What can be seen of the window, in its coordinates: on a phone, less than
+ * all of it while the keyboard is up. Zoomed in, all of it, wherever one
+ * looks.
+ */
+export function visibleArea(): { bottom: number; height: number; top: number } {
+  const seen = window.visualViewport;
+  if (!seen || seen.scale > 1.01) {
+    return { bottom: window.innerHeight, height: window.innerHeight, top: 0 };
+  }
+  return {
+    bottom: seen.offsetTop + seen.height,
+    height: seen.height,
+    top: seen.offsetTop,
+  };
+}
+
 /** The width of the page as laid out. */
 export const pageWidth = () => document.documentElement.clientWidth;
 

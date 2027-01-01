@@ -9,11 +9,18 @@ export interface Folder {
   name: string;
 }
 
-/** A note as the sidebar lists it, without its content. */
-export interface NoteSummary {
-  id: string;
-  /** null: at the root. */
+/** Where a note is, one place only: a folder, another note, or the root (neither). */
+export interface Place {
   folderId: string | null;
+  /** The note it is inside. */
+  parentId: string | null;
+}
+
+export const ROOT: Place = { folderId: null, parentId: null };
+
+/** A note as the sidebar lists it, without its content. */
+export interface NoteSummary extends Place {
+  id: string;
   /** The first line of the content, without its Markdown; "" when empty. */
   title: string;
   /** Milliseconds, from the database's clock. */
@@ -38,11 +45,12 @@ export interface Note extends NoteSummary {
 
 export interface TrashedNote extends NoteSummary {
   deletedAt: number;
+  /** How many notes went to the trash with it, being inside it. */
+  inside: number;
 }
 
-export interface SearchHit {
+export interface SearchHit extends Place {
   id: string;
-  folderId: string | null;
   title: string;
   /** Plain text around the first match, "" when only the title matches. */
   snippet: string;
@@ -69,6 +77,38 @@ export const isId = (value: unknown): value is string =>
 export const isIdOrNull = (value: unknown): value is string | null =>
   value === null || isId(value);
 
+export const isPlace = (value: unknown): value is Place => {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const { folderId, parentId } = value as Record<string, unknown>;
+  return (
+    isIdOrNull(folderId) &&
+    isIdOrNull(parentId) &&
+    !(folderId !== null && parentId !== null)
+  );
+};
+
+/** The address of a note on the site. */
+export const notePath = (id: string) => `/notes/${id}`;
+
+/** The address of a note not written yet: its first letter creates it there. */
+export function newNotePath(id: string, place: Place): string {
+  const { folderId, parentId } = place;
+  const where = parentId
+    ? `?in=${parentId}`
+    : folderId
+      ? `?folder=${folderId}`
+      : "";
+  return `${notePath(id)}${where}`;
+}
+
+/** The note an address of the site leads to; null for any other address. */
+export function noteIdOf(path: string): string | null {
+  const id = path.startsWith("/notes/") ? path.slice(7) : null;
+  return isId(id) ? id : null;
+}
+
 const FOLDER_NAME_MAX = 80;
 
 /** Spaces collapsed and trimmed, as the name is stored. */
@@ -79,8 +119,26 @@ export const isFolderName = (value: unknown): value is string =>
   cleanName(value).length > 0 &&
   cleanName(value).length <= FOLDER_NAME_MAX;
 
+export const isFolder = (value: unknown): value is Folder => {
+  const folder = value as Record<string, unknown> | null;
+  return (
+    isId(folder?.id) &&
+    isFolderName(folder?.name) &&
+    isIdOrNull(folder?.parentId)
+  );
+};
+
+/** More than one ever undoes at once. */
+const LIST_MAX = 10_000;
+
+export const isListOf = <T>(
+  value: unknown,
+  is: (item: unknown) => item is T,
+): value is T[] =>
+  Array.isArray(value) && value.length <= LIST_MAX && value.every(is);
+
 /** About 300 pages: Server Actions accept 2 MB (next.config.ts). */
-const CONTENT_MAX = 500_000;
+export const CONTENT_MAX = 500_000;
 
 export const isContent = (value: unknown): value is string =>
   typeof value === "string" && value.length <= CONTENT_MAX;
@@ -99,54 +157,110 @@ export function invalid(): never {
 
 export const TITLE_MAX = 120;
 
+/** What a note without a title is called. */
+export const UNTITLED = "Sans titre";
+
+// The blanks between two signs are each followed by one that must be there:
+// a long run of them is looked at once, not once for each.
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
-const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const TABLE_DELIMITER = /^\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?$/;
+const COLUMN_FENCE = /^\s*:{3,}\s*(?:columns?\s*)?$/;
 const BLOCK_MARKER = /^\s*(>\s?|#{1,6}(?=\s|$)\s*|[-*+]\s+|\d{1,9}[.)]\s+)/;
 const TASK_BOX = /^\[[ xX]\]\s+/;
 
+/** An embedded image is read by its name: its address can be very long. */
+function withoutData(line: string): string {
+  let text = "";
+  let from = 0;
+  for (;;) {
+    const start = line.indexOf("](data:", from);
+    const end = start < 0 ? -1 : line.indexOf(")", start);
+    if (end < 0) {
+      return text + line.slice(from);
+    }
+    text += line.slice(from, start + 2);
+    from = end;
+  }
+}
+
+/** Longer, a line is read in pieces: its signs are paired within each. */
+const PIECE = 2000;
+
+function piecesOf(text: string): string[] {
+  const pieces: string[] = [];
+  let from = 0;
+  while (text.length - from > PIECE) {
+    const space = text.slice(from, from + PIECE).lastIndexOf(" ");
+    const to = from + (space > 0 ? space + 1 : PIECE);
+    pieces.push(text.slice(from, to));
+    from = to;
+  }
+  return [...pieces, text.slice(from)];
+}
+
+/** What is inside a line, without its signs. */
+const plainWords = (text: string) =>
+  text
+    // Escaped characters are hidden first, so that `\*` starts nothing.
+    .replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) =>
+      String.fromCharCode(HIDDEN + char.charCodeAt(0)),
+    )
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/<((?:https?|mailto):[^>\s]+)>/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/\*(?=\S)(.+?)(?<=\S)\*/g, "$1")
+    .replace(/(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)/g, "$1")
+    .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1")
+    .replace(/==(?=\S)(.+?)(?<=\S)==/g, "$1")
+    // A letter against a sign (lib/markdown/serializer.ts, asSign).
+    .replace(/&#(\d{1,7});/g, (_, code: string) =>
+      String.fromCodePoint(Math.min(Number(code), 0x10ffff)),
+    )
+    .replace(/[\ue000-\ue07f]/g, (char) =>
+      String.fromCharCode(char.charCodeAt(0) - HIDDEN),
+    );
+
 /** One line of Markdown as it reads: without its markers, escapes or links. */
 export function plainLine(line: string): string {
-  if (FENCE.test(line) || RULE.test(line) || TABLE_DELIMITER.test(line)) {
+  if (
+    FENCE.test(line) ||
+    RULE.test(line) ||
+    TABLE_DELIMITER.test(line) ||
+    COLUMN_FENCE.test(line)
+  ) {
     return "";
   }
-  let text = line;
+  let text = withoutData(line);
   for (let marker = BLOCK_MARKER.exec(text); marker; ) {
     text = text.slice(marker[0].length);
     marker = BLOCK_MARKER.exec(text);
   }
-  text = text.replace(TASK_BOX, "");
-  if (text.trimStart().startsWith("|")) {
-    text = text
-      .trim()
-      .replace(/^\|\s*|\s*\|$/g, "")
-      .replace(/\s*(?<!\\)\|\s*/g, " · ");
+  text = text.replace(TASK_BOX, "").trim();
+  const row = text.startsWith("|");
+  if (row) {
+    text = text.slice(
+      1,
+      text.endsWith("|") && text.length > 1 ? -1 : undefined,
+    );
   }
-  return (
-    text
-      // Escaped characters are hidden first, so that `\*` starts nothing.
-      .replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) =>
-        String.fromCharCode(HIDDEN + char.charCodeAt(0)),
-      )
-      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/<((?:https?|mailto):[^>\s]+)>/g, "$1")
-      .replace(/`([^`]+)`/g, "$1")
-      .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2")
-      .replace(/\*(?=\S)(.+?)(?<=\S)\*/g, "$1")
-      .replace(/(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)/g, "$1")
-      .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1")
-      .replace(/==(?=\S)(.+?)(?<=\S)==/g, "$1")
-      .replace(/[-]/g, (char) =>
-        String.fromCharCode(char.charCodeAt(0) - HIDDEN),
-      )
-      .replace(/\s+/g, " ")
-      .trim()
-  );
+  return piecesOf(text)
+    .map((piece) =>
+      plainWords(row ? piece.replace(/(?<!\\)\|/g, " · ") : piece),
+    )
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** Escaped ASCII punctuation is moved to the Private Use Area meanwhile. */
 const HIDDEN = 0xe000;
+
+/** A whole note as it reads, its lines one after another. */
+export const plainText = (markdown: string): string =>
+  markdown.split("\n").map(plainLine).filter(Boolean).join(" ");
 
 const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
@@ -223,9 +337,8 @@ export function fold(text: string): { folded: string; from: number[] } {
   return { folded, from };
 }
 
-/** Plain text around the first match of `query` in a note, "" if none. */
-export function snippetOf(content: string, query: string, radius = 70): string {
-  const text = content.split("\n").map(plainLine).filter(Boolean).join(" ");
+/** Around the first match of `query` in a note's plain text, "" if none. */
+export function snippetOf(text: string, query: string, radius = 70): string {
   const needle = fold(query.trim()).folded;
   const { folded, from } = fold(text);
   const found = needle ? folded.indexOf(needle) : -1;
@@ -246,6 +359,38 @@ export function snippetOf(content: string, query: string, radius = 70): string {
     right = space > end ? space : right;
   }
   return `${left > 0 ? "…" : ""}${text.slice(left, right)}${right < text.length ? "…" : ""}`;
+}
+
+/** What the preview of a link shows: enough lines to fill it. */
+const EXCERPT = { lines: 24, max: 1200 };
+
+/**
+ * The start of a note, whole lines of its Markdown. Its columns, cut on the
+ * way, are left out: what they hold comes one under another.
+ */
+export function excerptOf(content: string): string {
+  const lines: string[] = [];
+  let size = 0;
+  for (const whole of content.split("\n")) {
+    if (COLUMN_FENCE.test(whole)) {
+      continue;
+    }
+    // Of an image, its name only.
+    const line = withoutData(whole).replace(/!\[([^[\]]*)\]\(\)/g, "$1");
+    size += line.length + 1;
+    if (lines.length >= EXCERPT.lines) {
+      break;
+    }
+    if (size > EXCERPT.max) {
+      // One long paragraph still says something.
+      if (lines.length === 0) {
+        lines.push(clip(line, EXCERPT.max));
+      }
+      break;
+    }
+    lines.push(line);
+  }
+  return lines.join("\n").trim();
 }
 
 /** The longest search query the server accepts. */

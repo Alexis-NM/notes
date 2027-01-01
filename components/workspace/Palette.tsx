@@ -1,6 +1,13 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import styles from "./Palette.module.scss";
 
 export interface PaletteItem {
@@ -151,9 +158,7 @@ function Panel({
                 }
               }}
               role="option"
-              style={{
-                paddingLeft: `calc(0.75rem + ${item.depth ?? 0} * 1rem)`,
-              }}
+              style={{ "--depth": item.depth ?? 0 } as CSSProperties}
               tabIndex={-1}
             >
               <span className={styles.label}>{item.label}</span>

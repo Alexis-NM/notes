@@ -1,0 +1,67 @@
+@use "styles" as *;
+
+// Under the text, as wide as it; in the interface's face, as the sidebar.
+.inside {
+  padding-top: $space-4;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  line-height: 1.5;
+
+  @include screen-only;
+}
+
+.heading {
+  @include marker;
+  font-size: 1.125rem;
+  line-height: 1.2;
+}
+
+.list {
+  margin: $space-1 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note {
+  @include dash;
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+  min-height: 2.25rem;
+  color: var(--fg);
+  text-decoration: none;
+
+  &::before {
+    left: 0;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      @include dashed;
+      padding-left: 1rem;
+    }
+  }
+
+  @include coarse;
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  color: var(--accent);
+  line-height: 1;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add {
+  @include quiet-button;
+  margin-left: -$space-2;
+}

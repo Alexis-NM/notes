@@ -4,9 +4,10 @@ import { toggleMark } from "prosemirror-commands";
 import type { EditorView } from "prosemirror-view";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { Icon } from "@/components/Icon";
+import { visibleArea } from "@/components/place";
+import type { Formatting } from "@/lib/doc/reading";
 import { schema } from "@/lib/markdown/schema";
 import styles from "./Editor.module.scss";
-import type { Formatting } from "./setup";
 
 /** Its buttons: the mark, its name, its key on a Mac. */
 const BUTTONS: {
@@ -31,8 +32,8 @@ const BUTTONS: {
 /**
  * Over the text selected: bold, italic, struck, highlighted, code, link,
  * each lit while the whole selection has it. Under the selection on a touch
- * screen, where the phone shows its own menu above. The text keeps the
- * focus.
+ * screen, where the phone shows its own menu above, unless the keyboard is
+ * there. The text keeps the focus.
  */
 export function FormatBar({
   formatting,
@@ -61,9 +62,11 @@ export function FormatBar({
       Math.abs(start.top - end.top) < 4
         ? (start.left + end.left) / 2
         : start.left + element.offsetWidth / 2;
+    const seen = visibleArea();
+    const fits = end.bottom + 8 + element.offsetHeight < seen.bottom;
     const below =
-      matchMedia("(pointer: coarse)").matches ||
-      start.top - element.offsetHeight - 8 < 56;
+      (matchMedia("(pointer: coarse)").matches && fits) ||
+      start.top - element.offsetHeight - 8 < seen.top + 56;
     element.style.left = `${Math.max(
       0,
       Math.min(

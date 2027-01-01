@@ -1,11 +1,13 @@
 @use "index" as *;
 
 // Colors: those of ondes.dev, its white paper and
-// black ink, its electric blue for what points (links, focus, caret) and its
-// highlighter for the selection; at night, the same workshop with the
-// lights off. --muted is the pencil grey of what is secondary: 5.3:1 on
-// white, 5.4:1 on graphite. The label tape stays black with white letters,
-// day and night.
+// black ink, its electric blue for what points (links, focus, caret), its
+// highlighter for the selection, and its orange for what is under way (the
+// note open, the line in hand), always a stroke, never words; at night, the
+// same workshop with the lights off. --muted is the pencil grey of what is
+// secondary: 5.3:1 on white, 5.4:1 on graphite. --grid draws the squared
+// paper where something is put down. The label tape stays black with white
+// letters, day and night.
 
 @mixin day {
   --bg: #fff;
@@ -14,6 +16,8 @@
   --accent: #201aff;
   --highlight: #e8ff00;
   --highlight-ink: #0a0a0a;
+  --orange: #ff5b14;
+  --grid: rgb(10 10 10 / 0.15);
   --rule: rgb(10 10 10 / 0.14);
   --hover: rgb(10 10 10 / 0.05);
   --scrim: rgb(10 10 10 / 0.28);
@@ -30,6 +34,8 @@
   --accent: #807cff;
   --highlight: #e8ff00;
   --highlight-ink: #0a0a0a;
+  --orange: #ff5b14;
+  --grid: rgb(255 255 255 / 0.15);
   --rule: rgb(235 235 235 / 0.16);
   --hover: rgb(235 235 235 / 0.07);
   --scrim: rgb(0 0 0 / 0.55);
@@ -45,14 +51,17 @@
   @include day;
 }
 
-@media (prefers-color-scheme: dark) {
+// The night is for screens: a PDF is always by day.
+@media screen and (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     @include night;
   }
 }
 
-:root[data-theme="dark"] {
-  @include night;
+@media screen {
+  :root[data-theme="dark"] {
+    @include night;
+  }
 }
 
 // The faces. The interface speaks Archivo, ondes.dev's; the name of the tool
@@ -72,15 +81,19 @@
 // and `data-size`). Smaller on phones. The measure is in em for the
 // proportional faces, whose digits (ch) are much wider than their letters:
 // 32em make about 68 letters a line; in ch for the mono, where it is exact.
-// Wider on a computer: 40em, about 85 letters.
+// Wider on a computer: 40em, about 85 letters. --square is the side of the
+// squared paper under a quote: two of them make a line of its text, to the
+// pixel, so that the words sit on it.
 :root {
   --note-font: var(--font-sans), system-ui, sans-serif;
   --note-leading: 1.65;
   --note-measure: 32em;
   --note-size: 1.0625rem;
+  --square: 14px;
 
   @include from(md) {
     --note-size: 1.125rem;
+    --square: 15px;
   }
 
   @include from(lg) {
@@ -89,6 +102,7 @@
 
   &[data-size="s"] {
     --note-size: 0.9375rem;
+    --square: 13px;
 
     @include from(md) {
       --note-size: 1rem;
@@ -97,10 +111,17 @@
 
   &[data-size="l"] {
     --note-size: 1.1875rem;
+    --square: 16px;
 
     @include from(md) {
       --note-size: 1.25rem;
+      --square: 17px;
     }
+  }
+
+  @media print {
+    --note-size: 11pt;
+    --square: 12px;
   }
 
   &[data-font="serif"] {
@@ -213,5 +234,39 @@ textarea {
     transition-duration: 0.01ms !important;
     /* biome-ignore lint/complexity/noImportantStyles: an endless animation at that speed would flicker. */
     animation-iteration-count: 1 !important;
+  }
+}
+
+// The pages of a PDF, or of a printer: the note alone, numbered. What the
+// browser would write in the same margins (the date, the address of the
+// note) gives way to it.
+@page {
+  margin: 18mm 18mm 20mm;
+
+  @top-left {
+    content: "";
+  }
+
+  @top-center {
+    content: "";
+  }
+
+  @top-right {
+    content: "";
+  }
+
+  @bottom-left {
+    content: "";
+  }
+
+  @bottom-center {
+    content: counter(page) " / " counter(pages);
+    color: #6b6b6b;
+    font-family: sans-serif;
+    font-size: 8pt;
+  }
+
+  @bottom-right {
+    content: "";
   }
 }

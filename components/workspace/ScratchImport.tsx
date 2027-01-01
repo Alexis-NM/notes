@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { saveNote } from "@/app/notes/actions";
 import { SCRATCH_KEY } from "@/components/Scratch";
-import { titleOf } from "@/lib/notes";
+import { notePath, ROOT, titleOf } from "@/lib/notes";
 import { useWorkspace } from "./context";
 import styles from "./ScratchImport.module.scss";
 
@@ -43,8 +43,8 @@ export function ScratchImport() {
     const id = crypto.randomUUID();
     try {
       const result = await saveNote({
+        ...ROOT,
         content: scratch,
-        folderId: null,
         id,
         version: 0,
       });
@@ -54,12 +54,12 @@ export function ScratchImport() {
       localStorage.removeItem(SCRATCH_KEY);
       window.dispatchEvent(new Event(CHANGE));
       noteSaved({
-        folderId: null,
+        ...ROOT,
         id,
         title: result.title,
         updatedAt: result.updatedAt,
       });
-      router.push(`/notes/${id}`);
+      router.push(notePath(id));
     } catch {
       toast("Le brouillon n'a pas pu être ajouté à vos notes.");
     } finally {

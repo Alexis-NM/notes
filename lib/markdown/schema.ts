@@ -1,9 +1,17 @@
 // What a note can hold: CommonMark, and from GitHub's flavour the tables,
-// task lists and strikethrough. The editor shows these nodes and marks; the
-// parser reads them from Markdown and the serializer writes them back.
+// task lists and strikethrough; then columns side by side, and links to other
+// notes. The editor shows these nodes and marks; the parser reads them from
+// Markdown and the serializer writes them back.
 
-import { type MarkSpec, type NodeSpec, Schema } from "prosemirror-model";
+import {
+  type MarkSpec,
+  type Node,
+  type NodeSpec,
+  type NodeType,
+  Schema,
+} from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
+import { isId, notePath, UNTITLED } from "../notes";
 
 /**
  * Links that may be followed: the web, mail, phone, and the page itself.
@@ -13,17 +21,19 @@ export function isSafeHref(href: string): boolean {
   return /^(https?:\/\/|mailto:|tel:|#|\/(?!\/))/i.test(href.trim());
 }
 
-/** Images from the web, or embedded in the note. */
+/**
+ * Images from the web, or embedded in the note, in a format markdown-it reads
+ * back: another would come back as its address, in so many letters.
+ */
 export function isSafeSrc(src: string): boolean {
-  return /^(https?:\/\/|data:image\/(png|gif|jpe?g|webp|avif);)/i.test(
-    src.trim(),
-  );
+  return /^(https?:\/\/|data:image\/(png|gif|jpeg|webp);)/i.test(src.trim());
 }
 
 const ALIGN = /text-align:\s*(left|center|right)/;
 
 const nodes: Record<string, NodeSpec> = {
-  doc: { content: "block+" },
+  // Columns stand at the top of the note only, never in one another.
+  doc: { content: "(block | columns)+" },
 
   paragraph: {
     content: "inline*",
@@ -50,6 +60,21 @@ const nodes: Record<string, NodeSpec> = {
     defining: true,
     parseDOM: [{ tag: "blockquote" }],
     toDOM: () => ["blockquote", 0],
+  },
+
+  // Blocks side by side, written as the fenced divs of Pandoc (parser.ts).
+  columns: {
+    content: "column column+",
+    parseDOM: [{ tag: "div[data-columns]" }],
+    toDOM: () => ["div", { "data-columns": "" }, 0],
+  },
+
+  column: {
+    content: "block+",
+    // What is typed or deleted in one stays in it.
+    isolating: true,
+    parseDOM: [{ tag: "div[data-column]" }],
+    toDOM: () => ["div", { "data-column": "" }, 0],
   },
 
   horizontal_rule: {
@@ -185,7 +210,10 @@ const nodes: Record<string, NodeSpec> = {
       {
         tag: "img[src]",
         getAttrs: (dom) => {
-          const src = dom.getAttribute("src") ?? "";
+          const src = (dom.getAttribute("src") ?? "").replace(
+            /^data:image\/jpg;/i,
+            "data:image/jpeg;",
+          );
           return isSafeSrc(src)
             ? {
                 src,
@@ -205,6 +233,36 @@ const nodes: Record<string, NodeSpec> = {
         loading: "lazy",
         referrerpolicy: "no-referrer",
       },
+    ],
+  },
+
+  // A link to another note, `[Title](/notes/<id>)`: it shows that note's
+  // title as it is now. The one kept here is for where the notes are not
+  // known (a note exported, or gone).
+  note_link: {
+    attrs: {
+      id: { validate: "string" },
+      title: { default: "", validate: "string" },
+    },
+    inline: true,
+    group: "inline",
+    atom: true,
+    leafText: (node) => node.attrs.title,
+    parseDOM: [
+      {
+        tag: "a[data-note-link]",
+        // Before the plain link's rule, which would take it too.
+        priority: 60,
+        getAttrs: (dom) => {
+          const id = dom.getAttribute("data-note-link");
+          return isId(id) ? { id, title: dom.textContent ?? "" } : false;
+        },
+      },
+    ],
+    toDOM: (node) => [
+      "a",
+      { "data-note-link": node.attrs.id, href: notePath(node.attrs.id) },
+      node.attrs.title || UNTITLED,
     ],
   },
 
@@ -311,3 +369,17 @@ const marks: Record<string, MarkSpec> = {
 };
 
 export const schema = new Schema({ nodes, marks });
+
+export const isList = (type: NodeType | undefined): boolean =>
+  type === schema.nodes.bullet_list || type === schema.nodes.ordered_list;
+
+/** Blocks the cursor cannot leave by typing: at the end, a paragraph follows them. */
+const NEEDS_PARAGRAPH_AFTER = new Set([
+  "table",
+  "code_block",
+  "horizontal_rule",
+  "columns",
+]);
+
+export const needsParagraphAfter = (node: Node | null | undefined): boolean =>
+  node ? NEEDS_PARAGRAPH_AFTER.has(node.type.name) : false;

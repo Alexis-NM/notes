@@ -15,11 +15,22 @@ function saveState(
         label: "Conflit : la note n'est plus enregistrée",
         mark: "alert",
       };
+    case "outdated":
+    case "tooLong":
+      return {
+        label: "Non enregistré · gardé sur cet appareil",
+        mark: "alert",
+      };
     case "trashed":
       // Said above the note, with what to do.
       return null;
     case "retrying":
-      return { label: "Hors ligne · gardé sur cet appareil", mark: "off" };
+      if (!offline) {
+        return {
+          label: "Le serveur ne répond pas · gardé sur cet appareil",
+          mark: "off",
+        };
+      }
   }
   if (offline) {
     return {

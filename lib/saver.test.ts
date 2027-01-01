@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { SaveResult } from "./notes";
+import { ROOT } from "./notes";
 import {
   browserDrafts,
   type Draft,
   type DraftStore,
+  fateOf,
   flushDrafts,
   NoteSaver,
   type SaveRequest,
@@ -131,11 +133,11 @@ function setup(
   const saver = new NoteSaver({
     content: text,
     drafts,
-    folderId: null,
     id: ID,
     onConflict: () => events.push("conflict"),
     onSaved: ({ created }) => events.push(created ? "created" : "saved"),
     onTrashed: () => events.push("trashed"),
+    place: ROOT,
     read: () => text,
     save: server.save,
     timers: clock.timers,
@@ -164,7 +166,7 @@ describe("NoteSaver", () => {
     expect(server.requests).toHaveLength(0);
     await clock.run();
     expect(server.requests).toEqual([
-      { content: "Hello", folderId: null, id: ID, version: 0 },
+      { ...ROOT, content: "Hello", id: ID, version: 0 },
     ]);
     expect(saver.status).toBe("saved");
     expect(saver.version).toBe(1);
@@ -299,9 +301,9 @@ describe("flushDrafts", () => {
       version: 5,
     });
     const drafts = memoryDrafts();
-    drafts.set("a", { content: "new a", folderId: null, version: 2 });
-    drafts.set("b", { content: "my b", folderId: null, version: 4 });
-    drafts.set("c", { content: "open c", folderId: null, version: 1 });
+    drafts.set("a", { ...ROOT, content: "new a", version: 2 });
+    drafts.set("b", { ...ROOT, content: "my b", version: 4 });
+    drafts.set("c", { ...ROOT, content: "open c", version: 1 });
     let ids = 0;
     const result = await flushDrafts({
       drafts,
@@ -322,7 +324,7 @@ describe("flushDrafts", () => {
 
   test("leaves the drafts another sender is sending", async () => {
     const drafts = memoryDrafts();
-    drafts.set(ID, { content: "draft", folderId: null, version: 0 });
+    drafts.set(ID, { ...ROOT, content: "draft", version: 0 });
     const requests: SaveRequest[] = [];
     const sending = new Set([ID]);
     await flushDrafts({
@@ -343,7 +345,7 @@ describe("flushDrafts", () => {
     const server = fakeServer();
     server.setOffline(true);
     const drafts = memoryDrafts();
-    drafts.set("a", { content: "x", folderId: null, version: 0 });
+    drafts.set("a", { ...ROOT, content: "x", version: 0 });
     const result = await flushDrafts({
       drafts,
       newId: () => "never",
@@ -364,7 +366,7 @@ describe("browserDrafts", () => {
       setItem: (key: string, value: string) => values.set(key, value),
     } as unknown as Storage;
     const drafts = browserDrafts(() => storage);
-    drafts.set(ID, { content: "x", folderId: null, version: 1 });
+    drafts.set(ID, { ...ROOT, content: "x", version: 1 });
     expect(drafts.get(ID)?.content).toBe("x");
     expect(JSON.parse(values.get("drafts") ?? "{}")[ID].version).toBe(1);
     drafts.delete(ID);
@@ -399,6 +401,8 @@ describe("browserDrafts", () => {
     } as unknown as Storage;
     const drafts = browserDrafts(() => storage);
     expect(Object.keys(drafts.all())).toEqual([ID]);
+    // Kept before notes could hold others: it has no parent.
+    expect(drafts.get(ID)).toEqual({ ...ROOT, content: "kept", version: 2 });
     drafts.delete(ID);
     expect(values.has("drafts")).toBe(false);
   });
@@ -411,8 +415,8 @@ describe("NoteSaver never sends what was not typed", () => {
     const saver = new NoteSaver({
       content: "precious",
       drafts: memoryDrafts(),
-      folderId: null,
       id: ID,
+      place: ROOT,
       read: () => text,
       save: server.save,
       timers: manualTimers().timers,
@@ -569,5 +573,149 @@ describe("NoteSaver after a conflict", () => {
     await saver.keepMine();
     expect(server.notes.get(ID)?.content).toBe("mine");
     expect(saver.status).toBe("saved");
+  });
+});
+
+describe("NoteSaver, when the text reads otherwise without being typed", () => {
+  test("takes the newer version instead of a false conflict", () => {
+    // A note linked in it has a new title: its text is written with it.
+    let text = "Voir [Courses](/notes/x)";
+    const saver = new NoteSaver({
+      content: text,
+      drafts: memoryDrafts(),
+      id: ID,
+      place: ROOT,
+      read: () => text,
+      save: fakeServer().save,
+      timers: manualTimers().timers,
+      version: 2,
+    });
+    text = "Voir [Marché](/notes/x)";
+    const theirs = { content: "Voir ici", updatedAt: 9, version: 3 };
+    expect(saver.receive(theirs)).toBe("show");
+    expect(saver.status).toBe("saved");
+    // Typed since, it is one.
+    saver.edited();
+    const newer = { content: "Voir là", updatedAt: 10, version: 4 };
+    expect(saver.receive(newer)).toBe("ignore");
+    expect(saver.status).toBe("conflict");
+  });
+});
+
+describe("NoteSaver, when nothing can be sent for now", () => {
+  const LONG = "x".repeat(500_001);
+
+  test("keeps in the browser a text too long, then saves it once shortened", async () => {
+    const { clock, drafts, saver, server, type } = setup();
+    type(LONG);
+    await clock.run();
+    expect(saver.status).toBe("tooLong");
+    expect(server.requests).toHaveLength(0);
+    expect(drafts.get(ID)?.content).toBe(LONG);
+    // Not tried again by itself: nothing would change.
+    expect(clock.pending()).toBe(0);
+    type("court");
+    await clock.run();
+    expect(saver.status).toBe("saved");
+    expect(drafts.get(ID)).toBeNull();
+  });
+
+  test("keeps in the browser what is typed during a conflict", async () => {
+    const server = fakeServer({ content: "L'autre", version: 4 });
+    const { clock, drafts, saver, type } = setup({ server, version: 3 });
+    type("Un");
+    await clock.run();
+    expect(saver.status).toBe("conflict");
+    type("Un, puis deux");
+    await clock.run();
+    expect(drafts.get(ID)).toMatchObject({
+      content: "Un, puis deux",
+      version: 3,
+    });
+    type("Un, puis deux, puis trois");
+    // Leaving the page, before any pause.
+    await saver.flush();
+    expect(drafts.get(ID)?.content).toBe("Un, puis deux, puis trois");
+    expect(server.requests).toHaveLength(1);
+    saver.close();
+    type("Une fois déconnecté");
+    await saver.flush();
+    expect(drafts.get(ID)?.content).toBe("Un, puis deux, puis trois");
+  });
+
+  test("stops asking once the page is older than the site", async () => {
+    const outdated = new Error("Unknown action");
+    const requests: SaveRequest[] = [];
+    const { clock, drafts, saver, type } = setup({
+      isOutdated: (error) => error === outdated,
+      save: async (request) => {
+        requests.push(request);
+        throw outdated;
+      },
+    });
+    type("Un");
+    await clock.run();
+    expect(saver.status).toBe("outdated");
+    expect(clock.pending()).toBe(0);
+    type("Un, deux");
+    await clock.run();
+    expect(requests).toHaveLength(1);
+    expect(drafts.get(ID)?.content).toBe("Un, deux");
+  });
+
+  test("asks again when another save, at the same moment, was not seen yet", async () => {
+    // Both made from version 3: the database answers what it held before.
+    const answers: SaveResult[] = [
+      { content: "Avant", status: "conflict", updatedAt: 1, version: 3 },
+      { content: "L'autre", status: "conflict", updatedAt: 2, version: 4 },
+    ];
+    const { clock, saver, type } = setup({
+      save: async () => answers.shift() as SaveResult,
+      version: 3,
+    });
+    type("Le mien");
+    await clock.run();
+    expect(saver.status).toBe("pending");
+    await clock.run();
+    expect(saver.conflict).toMatchObject({ content: "L'autre", version: 4 });
+  });
+});
+
+describe("a draft left by an earlier visit", () => {
+  const draft = { ...ROOT, content: "Tapé", version: 3 };
+  const note = { content: "Avant", version: 3 };
+
+  test("is taken back, unless the note has changed since", () => {
+    expect(fateOf(draft, note, "Avant")).toBe("take");
+    expect(fateOf(draft, { ...note, version: 4 }, "Avant")).toBe("copy");
+  });
+
+  test("is forgotten once the server has it, whatever its version", () => {
+    // Saved, but the answer never came; its links read otherwise since.
+    const saved = { content: "Tapé", version: 4 };
+    expect(fateOf(draft, saved, "Tapé autrement")).toBe("forget");
+  });
+
+  test("waits for the note when the page is an old copy of it", () => {
+    expect(fateOf(draft, { ...note, version: 1 }, "Avant")).toBe("wait");
+    expect(fateOf(draft, note, "Tapé")).toBe("keep");
+  });
+
+  test("may be longer than a note, and then is not sent", async () => {
+    const long = { ...ROOT, content: "x".repeat(600_000), version: 1 };
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      removeItem: (key: string) => data.delete(key),
+      setItem: (key: string, value: string) => data.set(key, value),
+    } as unknown as Storage;
+    const drafts = browserDrafts(() => storage);
+    drafts.set(ID, long);
+    expect(drafts.get(ID)).toEqual(long);
+    const { save, requests } = fakeServer();
+    const options = { drafts, newId: () => ID, open: () => false, save };
+    expect(await flushDrafts(options)).toEqual({ created: 0, saved: 0 });
+    expect(requests).toHaveLength(0);
+    expect(drafts.get(ID)).toEqual(long);
   });
 });

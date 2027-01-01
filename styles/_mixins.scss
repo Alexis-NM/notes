@@ -33,6 +33,13 @@
   }
 }
 
+// Of the screen, not of the note: left out of a PDF.
+@mixin screen-only {
+  @media print {
+    display: none;
+  }
+}
+
 // Read by screen readers, not shown.
 @mixin visually-hidden {
   position: absolute;
@@ -43,7 +50,8 @@
   white-space: nowrap;
 }
 
-// A button that looks like nothing until hovered: icons and small actions.
+// A button that looks like nothing until hovered, when it turns blue, as the
+// links of ondes.dev do: icons and small actions.
 @mixin quiet-button {
   display: inline-flex;
   align-items: center;
@@ -61,9 +69,8 @@
   cursor: pointer;
 
   @media (hover: hover) {
-    &:hover {
-      background: var(--hover);
-      color: var(--fg);
+    &:hover:not(:disabled) {
+      color: var(--accent);
     }
   }
 
@@ -151,4 +158,55 @@
   border-radius: tokens.$radius;
   box-shadow: var(--shadow);
   color: var(--fg);
+}
+
+// The stroke of orange felt that points: its thickness, and the ease with
+// which it is drawn.
+$stroke: 0.125rem;
+$drawn: 180ms cubic-bezier(0.16, 1, 0.3, 1);
+
+// A line of a menu or a list, pointed at by the mouse or the keys: a dash
+// draws in front of it and pushes its words aside. `dash` makes the room for
+// it, `dashed` draws it.
+@mixin dash {
+  position: relative;
+  transition: padding-left $drawn;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: tokens.$space-2;
+    width: 0.625rem;
+    height: $stroke;
+    margin-top: calc($stroke / -2);
+    background: var(--orange);
+    border-radius: 1px;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform $drawn;
+  }
+}
+
+@mixin dashed {
+  padding-left: 1.5rem;
+
+  &::before {
+    transform: none;
+  }
+}
+
+// The squared paper of ondes.dev: where something is put down, or will be.
+@mixin squares($size: 1rem) {
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: $size $size;
+}
+
+// A place to fill: squares in a dotted pencil line.
+@mixin vacant($size: 1rem) {
+  @include squares($size);
+  outline: 1px dashed var(--muted);
+  outline-offset: -1px;
 }

@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { NoteEditor, NoteSkeleton } from "@/components/workspace/NoteEditor";
-import { noteById } from "@/lib/db";
-import { isId } from "@/lib/notes";
+import { NoteSkeleton } from "@/components/workspace/NoteEditor";
+import { NoteHolder } from "@/components/workspace/NoteHolder";
+import { noteById, orUnread } from "@/lib/db";
+import { isId, type Place } from "@/lib/notes";
 
 /**
  * A note. One that does not exist yet is a new one, at this address: its
- * first letter creates it (`?folder=` places it in a folder).
+ * first letter creates it (`?folder=` places it in a folder, `?in=` in
+ * another note).
  */
 export default function NotePage({
   params,
@@ -27,19 +29,22 @@ async function NoteLoader({
   if (!isId(id)) {
     notFound();
   }
-  const [note, query] = await Promise.all([noteById(id), searchParams]);
-  const folder =
-    typeof query.folder === "string" && isId(query.folder)
-      ? query.folder
-      : null;
+  const [note, query] = await Promise.all([
+    orUnread(noteById(id)),
+    searchParams,
+  ]);
+  const parentId = isId(query.in) && query.in !== id ? query.in : null;
+  const place: Place = {
+    folderId: !parentId && isId(query.folder) ? query.folder : null,
+    parentId,
+  };
   return (
-    <NoteEditor
-      folderId={folder}
+    <NoteHolder
       key={id}
       note={
         note ?? {
+          ...place,
           content: "",
-          folderId: folder,
           id,
           title: "",
           trashed: false,

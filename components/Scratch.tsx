@@ -2,15 +2,15 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { DayNight } from "./DayNight";
-import { copyMarkdown, downloadMarkdown } from "./download";
+import { copyMarkdown, downloadMarkdown, printNote } from "./download";
 import { Editor, type EditorHandle } from "./editor/Editor";
-import { IconMenuItem } from "./editor/IconMenuItem";
 import { Label } from "./Label";
 import { Menu, MenuItem, MenuLink, MenuSeparator } from "./Menu";
 import { Preferences } from "./Preferences";
 import styles from "./Scratch.module.scss";
 import { useToast } from "./Toast";
 import { useTypingFade } from "./useTypingFade";
+import { useUndoRemoval } from "./useUndoRemoval";
 
 /** Where the visitor's note lives: this browser only. */
 export const SCRATCH_KEY = "scratch";
@@ -38,7 +38,10 @@ export function Scratch() {
     }
   }, []);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [toast, showToast] = useToast();
+  const [toast, showToast, clearToast] = useToast();
+  const removal = useUndoRemoval(showToast, clearToast, () =>
+    editor.current?.undo(),
+  );
   useTypingFade(page);
 
   /** Typed and not yet kept: only then is the browser's copy written. */
@@ -104,7 +107,6 @@ export function Scratch() {
         </span>
         <div className={styles.tools}>
           <Menu icon="more" label="Menu de la note">
-            <IconMenuItem getEditor={() => editor.current} />
             <MenuItem
               icon="copy"
               onSelect={() =>
@@ -124,6 +126,18 @@ export function Scratch() {
               onSelect={() => withText(downloadMarkdown)}
             >
               Télécharger (.md)
+            </MenuItem>
+            <MenuItem
+              icon="print"
+              onSelect={() =>
+                withText(async () => {
+                  if (!(await printNote())) {
+                    showToast("Ce navigateur n'a pas pu imprimer la note.");
+                  }
+                })
+              }
+            >
+              Exporter en PDF
             </MenuItem>
             <MenuItem
               icon="trash"
@@ -157,11 +171,13 @@ export function Scratch() {
           label="Note"
           onChange={({ remote }) => {
             if (!remote) {
+              removal.typed();
               pending.current = true;
               clearTimeout(saveTimer.current);
               saveTimer.current = setTimeout(save, 300);
             }
           }}
+          onRemoved={removal.removed}
           placeholder="Écrivez, ou collez du Markdown."
           ref={keepEditor}
         />

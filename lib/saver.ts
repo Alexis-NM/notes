@@ -8,14 +8,15 @@
 import {
   isContent,
   isId,
-  isIdOrNull,
+  isPlace,
   isVersion,
+  type Place,
   type SaveResult,
 } from "./notes";
 
-export interface SaveRequest {
+/** The place is where a new note goes; it does not move one. */
+export interface SaveRequest extends Place {
   content: string;
-  folderId: string | null;
   id: string;
   /** 0 creates the note. */
   version: number;
@@ -24,9 +25,8 @@ export interface SaveRequest {
 export type Save = (request: SaveRequest) => Promise<SaveResult>;
 
 /** A note's text not yet on the server, and the version it was made from. */
-export interface Draft {
+export interface Draft extends Place {
   content: string;
-  folderId: string | null;
   version: number;
 }
 
@@ -50,8 +50,12 @@ export type SaveStatus =
   /** Typed, waiting for a pause. */
   | "pending"
   | "saving"
-  /** The last save failed (network, server): kept in the browser, tried again. */
+  /** The last save failed (the server, most often): kept in the browser, tried again. */
   | "retrying"
+  /** More than a note can hold: kept in the browser until it is shortened. */
+  | "tooLong"
+  /** Stopped: the page is older than the site. Saved once it is loaded again. */
+  | "outdated"
   /** Stopped until the conflict is settled (resolveWith…). */
   | "conflict"
   /** Stopped: the note went to the trash on another device. */
@@ -60,8 +64,9 @@ export type SaveStatus =
 export interface SaverOptions {
   content: string;
   drafts: DraftStore;
-  folderId: string | null;
   id: string;
+  /** Whether a save failed because the site has changed since the page opened. */
+  isOutdated?: (error: unknown) => boolean;
   onConflict?: (theirs: Theirs) => void;
   onSaved?: (saved: {
     created: boolean;
@@ -70,6 +75,8 @@ export interface SaverOptions {
     version: number;
   }) => void;
   onTrashed?: () => void;
+  /** Where the note goes, if its first save creates it. */
+  place: Place;
   /** The editor's Markdown, now. */
   read: () => string;
   save: Save;
@@ -143,16 +150,15 @@ export class NoteSaver {
     }
   }
 
+  /** Nothing is sent, until what stopped it is settled. */
   private get stopped() {
-    return (
-      this.closed || this.status === "conflict" || this.status === "trashed"
-    );
+    return ["conflict", "outdated", "trashed"].includes(this.status);
   }
 
   /** Called on each change typed: saves at the next pause. */
   edited() {
     this.dirty = true;
-    if (this.stopped) {
+    if (this.closed) {
       return;
     }
     const now = Date.now();
@@ -186,7 +192,12 @@ export class NoteSaver {
       this.timer = null;
     }
     this.firstChange = 0;
+    if (this.closed) {
+      return;
+    }
     if (this.stopped) {
+      // What is typed meanwhile is kept in the browser.
+      this.keepDraft(this.options.read());
       return;
     }
     if (this.sending !== null) {
@@ -210,6 +221,10 @@ export class NoteSaver {
       return;
     }
     this.keepDraft(content);
+    if (!isContent(content)) {
+      this.setStatus("tooLong");
+      return;
+    }
     const running = this.sendThenAgain(content);
     this.running = running;
     try {
@@ -225,8 +240,8 @@ export class NoteSaver {
   private keepDraft(content: string) {
     if (this.dirty) {
       this.options.drafts.set(this.options.id, {
+        ...this.options.place,
         content,
-        folderId: this.options.folderId,
         version: this.version,
       });
     }
@@ -246,14 +261,18 @@ export class NoteSaver {
     let result: SaveResult;
     try {
       result = await this.options.save({
+        ...this.options.place,
         content,
-        folderId: this.options.folderId,
         id: this.options.id,
         version: this.version,
       });
-    } catch {
+    } catch (error) {
       this.sending = null;
       this.again = false;
+      if (this.options.isOutdated?.(error)) {
+        this.setStatus("outdated");
+        return;
+      }
       this.retry = this.retry
         ? Math.min(RETRY_MAX, this.retry * 2)
         : RETRY_FIRST;
@@ -281,6 +300,13 @@ export class NoteSaver {
           // The same text, saved by another tab or an earlier attempt.
           this.version = result.version;
           this.markSaved(content);
+          return;
+        }
+        if (result.version === this.version) {
+          // Saved elsewhere at this very moment: what the server holds now,
+          // it says a little later.
+          this.setStatus("pending");
+          this.schedule(PAUSE);
           return;
         }
         this.theirs = {
@@ -333,7 +359,7 @@ export class NoteSaver {
    * typed here is waiting. Newer while something is waiting: a conflict.
    */
   receive(theirs: Theirs): "show" | "ignore" {
-    if (theirs.version <= this.version || this.stopped) {
+    if (theirs.version <= this.version || this.closed || this.stopped) {
       return "ignore";
     }
     if (theirs.content === this.sending || theirs.content === this.saved) {
@@ -341,7 +367,9 @@ export class NoteSaver {
       this.version = theirs.version;
       return "ignore";
     }
-    if (this.status === "saved" && this.options.read() === this.saved) {
+    // Told by what was typed, not by comparing the texts: a link to a note
+    // renamed since reads otherwise, though no one touched it.
+    if (this.status === "saved" && !this.dirty) {
       this.accept(theirs);
       return "show";
     }
@@ -405,6 +433,29 @@ export class NoteSaver {
 // ---------------------------------------------------------------------------
 // Drafts left over from an earlier visit
 
+/**
+ * What becomes of the draft of a note that is opened, given the text its
+ * editor shows: taken back; kept apart, as a copy, when the note has changed
+ * since; or left to wait, when this page is an old copy of the note.
+ */
+export function fateOf(
+  draft: Draft,
+  note: { content: string; version: number },
+  shown: string,
+): "copy" | "forget" | "keep" | "take" | "wait" {
+  if (draft.content === shown) {
+    return "keep";
+  }
+  if (draft.content === note.content) {
+    // It reached the server, whose answer did not come back.
+    return "forget";
+  }
+  if (draft.version === note.version) {
+    return "take";
+  }
+  return draft.version < note.version ? "copy" : "wait";
+}
+
 /** The first lines of a copy kept from a conflict, so that it is found. */
 export function conflictCopy(content: string, date: Date): string {
   const when = date.toLocaleString("fr-FR", {
@@ -434,7 +485,7 @@ export async function flushDrafts(options: {
   let created = 0;
   let saved = 0;
   for (const [id, draft] of Object.entries(drafts.all())) {
-    if (open(id) || sending.has(id)) {
+    if (open(id) || sending.has(id) || !isContent(draft.content)) {
       continue;
     }
     sending.add(id);
@@ -450,6 +501,7 @@ export async function flushDrafts(options: {
           content: conflictCopy(draft.content, now()),
           folderId: draft.folderId,
           id: newId(),
+          parentId: draft.parentId,
           version: 0,
         });
         if (copy.status !== "saved") {
@@ -467,17 +519,25 @@ export async function flushDrafts(options: {
   return { created, saved };
 }
 
-/** What localStorage holds is checked like any input. */
-function isDraft(value: unknown): value is Draft {
+/**
+ * What localStorage holds is checked like any input. A draft kept before
+ * notes could hold others says nothing of its parent: it has none.
+ */
+function draftOf(value: unknown): Draft | null {
   if (!value || typeof value !== "object") {
-    return false;
+    return null;
   }
-  const draft = value as Record<string, unknown>;
-  return (
-    isContent(draft.content) &&
-    isIdOrNull(draft.folderId) &&
-    isVersion(draft.version)
-  );
+  const {
+    content,
+    folderId,
+    parentId = null,
+    version,
+  } = value as Record<string, unknown>;
+  const place = { folderId, parentId };
+  // Of any length: a text too long for the server is only here.
+  return typeof content === "string" && isVersion(version) && isPlace(place)
+    ? { ...place, content, version }
+    : null;
 }
 
 /**
@@ -496,9 +556,10 @@ export function browserDrafts(
       }
       // A damaged entry is left out, and goes at the next write.
       return Object.fromEntries(
-        Object.entries(value).filter(
-          ([id, draft]) => isId(id) && isDraft(draft),
-        ),
+        Object.entries(value).flatMap(([id, entry]) => {
+          const draft = isId(id) ? draftOf(entry) : null;
+          return draft ? [[id, draft]] : [];
+        }),
       );
     } catch {
       return {};

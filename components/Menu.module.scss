@@ -37,6 +37,7 @@
 }
 
 .item {
+  @include dash;
   display: flex;
   align-items: center;
   gap: $space-3;
@@ -58,31 +59,21 @@
   }
 
   &:focus-visible {
-    background: var(--hover);
+    @include dashed;
   }
 
   @media (hover: hover) {
-    &:hover {
-      background: var(--hover);
+    &:hover:not(:disabled) {
+      @include dashed;
     }
   }
 
   &:disabled {
     color: var(--muted);
     cursor: default;
-    background: none;
   }
 
   @include coarse;
-
-  // Asking once more, before an action that cannot be undone.
-  &[data-asking] {
-    font-weight: 600;
-
-    svg {
-      color: var(--fg);
-    }
-  }
 }
 
 .separator {
