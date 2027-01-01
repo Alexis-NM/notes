@@ -1,0 +1,36 @@
+# New versions, proposed once a week on `dev`, in one pull request for the
+# packages and one for the actions; checks.yml tries them. They are an early
+# word: known flaws come apart, as alerts (see workflows/dependencies.yml).
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Paris
+    # A version that turns out to be malicious is most often withdrawn by then.
+    cooldown:
+      default-days: 5
+    groups:
+      packages:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Paris
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

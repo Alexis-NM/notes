@@ -1,0 +1,58 @@
+# What is done by hand before a commit, done again on GitHub at each push: a
+# commit made in a hurry, or an update proposed by Dependabot (dependabot.yml).
+# No secret is needed, nor given.
+name: Checks
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  code:
+    name: Lint, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun check
+      - run: bun run test
+      - run: bun run build # checks the types too
+
+  database:
+    name: Migrations and SQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: An empty database, and a key for the time of the tests
+        run: |
+          docker compose up --detach --wait
+          sed "s|^NOTES_KEY=.*|NOTES_KEY=$(openssl rand -base64 32)|" env.example > .env.local
+      - run: bun run migrate
+      - run: bun run test:db
