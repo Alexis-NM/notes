@@ -4,8 +4,9 @@
 // everything is sealed and opens. Idempotent: run it again at will.
 //   bun run seal-notes
 // Replacing the key: put the old one in NOTES_KEY_PREVIOUS and the new one
-// in NOTES_KEY (`openssl rand -base64 32`), run this, then remove
-// NOTES_KEY_PREVIOUS (here and in Vercel).
+// in NOTES_KEY (`openssl rand -base64 32`), and deploy, so that the site
+// writes with the new one. Then run this, twice: what was saved meanwhile is
+// sealed again too. Only then remove NOTES_KEY_PREVIOUS (README.md).
 import { Client } from "@neondatabase/serverless";
 import {
   isSealed,

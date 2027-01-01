@@ -2,6 +2,7 @@
 # that speaks Neon's protocol (HTTP and WebSocket on port 4444), so that the
 # Neon driver reaches it as it reaches Neon (see lib/neon.ts).
 #   docker compose up -d && bun run migrate
+# Reached from this computer only: its password is in this file.
 services:
   postgres:
     image: postgres:18-alpine
@@ -18,11 +19,11 @@ services:
       retries: 15
 
   neon-proxy:
-    image: ghcr.io/timowilhelm/local-neon-http-proxy:main
+    image: ghcr.io/timowilhelm/local-neon-http-proxy:main@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a
     environment:
       PG_CONNECTION_STRING: postgres://postgres:postgres@postgres:5432/notes
     ports:
-      - "4444:4444"
+      - "127.0.0.1:4444:4444"
     depends_on:
       postgres:
         condition: service_healthy
