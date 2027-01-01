@@ -59,7 +59,7 @@
     "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "sass": "1.109.0",
+    "sass": "2.3.0",
     "typescript": "^5"
   }
 }
