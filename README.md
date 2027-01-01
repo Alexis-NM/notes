@@ -68,8 +68,9 @@ git, modèle dans [`env.example`](env.example)).
   **Perdue, les notes sont perdues** : en garder une copie dans le
   gestionnaire de mots de passe. `NOTES_KEY_PREVIOUS` seulement le temps d'un
   changement de clé.
-- `SITE_TOTP_SECRET` : le secret du code de connexion (base32). Sans lui, la
-  connexion ne demande que le mot de passe : à poser en production.
+- `SITE_TOTP_SECRET` : le secret du code de connexion (base32). Sans lui, le mot
+  de passe suffit en développement ; en production (`bun start` compris),
+  personne n'entre.
 
 ## Mise en ligne
 
@@ -109,10 +110,12 @@ en aucun cas. Ce qui les protège :
 - **Connexion** : mot de passe (scrypt) et code à 6 chiffres (TOTP, chaque code
   ne sert qu'une fois). Chaque essai est compté avant d'être vérifié, à tour
   de rôle : 10 en 15 minutes depuis une adresse au plus, 50 en tout, même
-  envoyés d'un coup. Après 10 codes faux avec le bon mot de passe dans la
+  envoyés d'un coup. Un échec ne dit pas ce qui était faux, ni par ses mots ni par
+  sa durée, toujours la même. Après 10 codes faux avec le bon mot de passe dans la
   journée, plus aucune connexion n'est acceptée avant le lendemain, et la page
-  Sécurité le signale : le mot de passe est connu. Les adresses des essais
-  ratés sont gardées hachées, un jour.
+  Sécurité le signale : le mot de passe est connu. (Ce verrou l'apprend aussi à qui
+  a fait ces dix essais ; le code le retient.) Les adresses des essais ratés sont
+  gardées hachées, un jour. Sans le secret du code, le site n'ouvre à personne.
 - **Sessions** : chacune a sa ligne en base (seule l'empreinte du jeton y est) ;
   30 jours après la dernière utilisation, 90 jours au plus. Le cookie est posé
   une fois, jamais prolongé. La page « Sécurité et appareils » liste les
@@ -138,7 +141,11 @@ en aucun cas. Ce qui les protège :
   alors à chaque envoi sur `main`, `.github/workflows/dependencies.yml` lui en
   transmet la liste complète (`scripts/submit-dependencies.ts`). Une faille
   annoncée chez un paquet peut mettre des semaines à y arriver, comme à
-  `bun audit` : lire aussi les notes de version, celles de Next.js surtout.
+  `bun audit` : lire aussi les notes de version, celles de Next.js surtout. Chaque
+  lundi, Dependabot propose sur `dev` les nouvelles versions
+  (`.github/dependabot.yml`), et les contrôles de « Branches » les essaient. Pour
+  les paquets de ProseMirror, refaire `bun.lock` en entier plutôt que fusionner
+  s'il en reste deux copies : `bun run build` échoue alors sur leurs types.
 - **Corbeille** : une note y reste 30 jours, puis ne se voit plus nulle part ;
   elle est effacée de la base au passage suivant (une note jetée, ou supprimée
   pour de bon).
@@ -244,6 +251,10 @@ ne touche pas à une note changée depuis.
 
 On travaille sur `dev`. Une fonctionnalité testée passe sur `main` par une
 fusion en avance rapide : `git merge --ff-only dev`.
+
+À chaque envoi, GitHub refait les contrôles (`.github/workflows/checks.yml`) :
+lint, tests et compilation d'un côté ; de l'autre, toutes les migrations sur une
+base vide, puis les tests des requêtes.
 
 ## Licence
 
