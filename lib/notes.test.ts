@@ -22,6 +22,7 @@ import {
   TITLE_MAX,
   titleOf,
 } from "./notes";
+import { expectSteady } from "./testing";
 
 describe("checks", () => {
   test("isId accepts what crypto.randomUUID makes, and nothing else", () => {
@@ -159,6 +160,9 @@ describe("titleOf", () => {
     expect(titleOf("~~gone~~ here")).toBe("gone here");
     expect(titleOf("==Courses== du jour")).toBe("Courses du jour");
     expect(titleOf("\\# not a heading")).toBe("# not a heading");
+    expect(titleOf("Voir <https://a.fr/__init__/_x_~~y~~>")).toBe(
+      "Voir https://a.fr/__init__/_x_~~y~~",
+    );
   });
 
   test("leaves the words of the text alone", () => {
@@ -208,24 +212,28 @@ describe("plainText", () => {
   });
 
   test("takes no time over a line made to be slow", () => {
-    const blanks = " ".repeat(100_000);
+    const signs = (bit: string) => (length: number) =>
+      bit.repeat(length / bit.length);
+    const blanks = (before: string) => (length: number) =>
+      `${before}${" ".repeat(length)}x`;
     for (const line of [
-      "[".repeat(100_000),
-      "![".repeat(50_000),
-      "*a ".repeat(50_000),
-      "==a ".repeat(50_000),
-      "<http:".repeat(20_000),
-      `-${blanks}x`,
-      `:::${blanks}x`,
-      `| a${blanks}x`,
-      `${blanks}x`,
+      signs("["),
+      signs("!["),
+      signs("*a "),
+      signs("==a "),
+      signs("<http:"),
+      signs("<http:a_b>"),
+      blanks("-"),
+      blanks(":::"),
+      blanks("| a"),
+      blanks(""),
     ]) {
-      const start = performance.now();
-      titleOf(line);
-      plainText(`# T\n\n${line}`);
-      excerptOf(line);
-      // Seconds, when each sign is tried against all the rest.
-      expect(performance.now() - start).toBeLessThan(1000);
+      expectSteady((length) => {
+        const markdown = line(length);
+        titleOf(markdown);
+        plainText(`# T\n\n${markdown}`);
+        excerptOf(markdown);
+      });
     }
   });
 });

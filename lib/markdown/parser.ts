@@ -269,6 +269,50 @@ function noteLinks(markdown: MarkdownIt) {
 }
 
 /**
+ * markdown-it reads a bare address, "https://…", letter for letter: a sign
+ * escaped in it ("https://…/a\_(b)") would keep its backslash, and a line
+ * break right after it be lost. Notes have some, from before their addresses
+ * went between chevrons (serializer.ts): they are read as they were meant.
+ */
+function escapedAddresses(markdown: MarkdownIt) {
+  const { linkify } = markdown;
+  const rule = (state: StateInline, silent: boolean) => {
+    const scheme =
+      !silent &&
+      state.linkLevel === 0 &&
+      state.src.startsWith("://", state.pos) &&
+      /(?:^|[^a-z\d.+-])(https?|ftp)$/i.exec(state.pending.slice(-6))?.[1];
+    if (!scheme) {
+      return false;
+    }
+    const start = state.pos - scheme.length;
+    const written =
+      linkify.matchAtStart(state.src.slice(start, state.posMax))?.url ?? "";
+    const meant =
+      /^(?:\\[!-/:-@[-`{-~]|[^\\])*/
+        .exec(written)?.[0]
+        .replace(/\\(.)/g, "$1") ?? "";
+    // As markdown-it does, for the address at the end of bold words.
+    const url = linkify.matchAtStart(meant)?.url.replace(/(?<!\*)\*+$/, "");
+    if (!(url && written.includes("\\"))) {
+      return false;
+    }
+    state.pending = state.pending.slice(0, -scheme.length);
+    state.push("link_open", "a", 1).attrs = [
+      ["href", markdown.normalizeLink(url)],
+    ];
+    state.push("text", "", 0).content = markdown.normalizeLinkText(url);
+    state.push("link_close", "a", -1);
+    state.pos = start;
+    for (let read = 0; read < url.length; read++) {
+      state.pos += state.src[state.pos] === "\\" ? 2 : 1;
+    }
+    return true;
+  };
+  markdown.inline.ruler.before("linkify", "escaped_addresses", rule);
+}
+
+/**
  * An empty line kept in the note is written as a no-break space alone in its
  * paragraph (serializer.ts): Markdown forgets the lines that hold nothing.
  * It reads back empty, as does a line break ending a paragraph, kept the
@@ -300,8 +344,31 @@ const markdown = markdownIt("default", { html: false, linkify: true })
   .use(highlights)
   .use(columns)
   .use(noteLinks)
+  .use(escapedAddresses)
   .use(emptyLines);
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
+
+/** Where an address of the web starts, or one to write to. */
+const ADDRESS = /(?<![a-z\d+])(?:(?:https?|ftp):\/\/|mailto:)/gi;
+
+/** Where the addresses are in some words: those that read as links. */
+export function addressesIn(text: string): { from: number; to: number }[] {
+  const { linkify } = markdown;
+  const found: { from: number; to: number }[] = [];
+  let to = 0;
+  for (const { index } of text.matchAll(ADDRESS)) {
+    if (index >= to) {
+      const [words = ""] =
+        linkify.matchAtStart(text.slice(index))?.url.split(/[<>]/) ?? [];
+      const address = linkify.matchAtStart(words);
+      if (address) {
+        to = index + address.lastIndex;
+        found.push({ from: index, to });
+      }
+    }
+  }
+  return found;
+}
 
 /** Whether a list holds no blank line between its items (from prosemirror-markdown). */
 function listIsTight(tokens: Token[], i: number): boolean {

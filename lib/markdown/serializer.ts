@@ -5,6 +5,7 @@ import {
 } from "prosemirror-markdown";
 import { Fragment, type Node } from "prosemirror-model";
 import { notePath, UNTITLED } from "../notes";
+import { addressesIn } from "./parser";
 import { isList, needsParagraphAfter, schema } from "./schema";
 
 /** Finds the title of a note as it is now; nothing when it is not known. */
@@ -156,11 +157,12 @@ const words: NodeSerializer = (state, node, parent, index) => {
   if ((!before || under) && !spaces) {
     written = openingLine(written, under);
   }
-  const rest = parent.children.slice(index + 1);
-  if (
+  const endsTitle = () =>
     parent.type === nodes.heading &&
-    rest.every((child) => child.isText && !child.text?.trim())
-  ) {
+    parent.children
+      .slice(index + 1)
+      .every((child) => child.type === BREAK || !child.text?.trim());
+  if (written.trimEnd().endsWith("#") && endsTitle()) {
     // "C #": Markdown takes the signs that end a title for its closing.
     written = written.replace(/(^|\s)(#+)(?=\s*$)/, "$1\\$2");
   }
@@ -169,7 +171,7 @@ const words: NodeSerializer = (state, node, parent, index) => {
     written = written.replace(/^(\s*)=/, "$1\\=");
   }
   if (isLit(node) || isLit(next)) {
-    written = written.replace(/(?<!\\)=(\s*)$/, "\\=$1");
+    written = written.replace(/(?<=(?:^|[^\\])(?:\\\\)*)=(\s*)$/, "\\=$1");
   }
   if (next?.type === nodes.note_link && written.endsWith("!")) {
     // The two would read as an image.
@@ -179,7 +181,10 @@ const words: NodeSerializer = (state, node, parent, index) => {
     written = written.replace(/.$/u, asSign);
   }
   if (hides(parent, index, "first") && !written.startsWith("&#")) {
-    written = written.replace(/^./u, asSign);
+    // "ahttps://", no address, would become one after that sign.
+    written = written
+      .replace(/^./u, asSign)
+      .replace(/^(&#\d+;\w+):(?=\/\/)/, "$1\\:");
   }
   state.text(indented(spaces) + written, false);
 };
@@ -188,8 +193,10 @@ const words: NodeSerializer = (state, node, parent, index) => {
 function target(address: string, title: string | null): string {
   const written = address
     .replace(/\s/g, (space) => encodeURIComponent(space))
-    .replace(/[()\\]/g, "\\$&");
-  return title ? `${written} "${title.replace(/["\\]/g, "\\$&")}"` : written;
+    .replace(/[()\\]|&(?=#?\w+;)/g, "\\$&");
+  return title
+    ? `${written} "${title.replace(/["\\]|&(?=#?\w+;)/g, "\\$&")}"`
+    : written;
 }
 
 const image: NodeSerializer = (state, node) => {
@@ -394,6 +401,29 @@ function joined(blocks: Node[]): Node[] {
 }
 
 /**
+ * Some words, the addresses in them made links, as they read back: written
+ * bare, one would take in the signs that follow it ("==https://…==") and
+ * those that escape its own ("https://…/a\_(b)").
+ */
+function withLinks(words: Node): Node[] {
+  const { text = "" } = words;
+  if ([marks.code, marks.link].some((type) => type.isInSet(words.marks))) {
+    return [words];
+  }
+  const parts: Node[] = [];
+  let done = 0;
+  for (const { from, to } of addressesIn(text)) {
+    const link = marks.link.create({ href: text.slice(from, to) });
+    if (from > done) {
+      parts.push(words.cut(done, from));
+    }
+    parts.push(words.cut(from, to).mark(link.addToSet(words.marks)));
+    done = to;
+  }
+  return done < text.length ? [...parts, words.cut(done)] : parts;
+}
+
+/**
  * The document without the marks Markdown cannot hold where they are. Line
  * breaks one after another, or at an end of bold words, come out of what is
  * bold: a mark closed right after a break would have its signs torn from the
@@ -406,7 +436,12 @@ function writable(node: Node): Node {
       ? node
       : node.copy(Fragment.from(joined(node.children.map(writable))));
   }
-  const { children } = node;
+  if (node.type.spec.code) {
+    return node;
+  }
+  const children = node.children.flatMap((child) =>
+    child.isText ? withLinks(child) : [child],
+  );
   return node.copy(
     Fragment.from(
       children.map((child, i) => {
@@ -478,7 +513,12 @@ export function fragmentToMarkdown(fragment: Fragment): string {
     content = Fragment.from(nodes.table.create(null, content));
   }
   try {
-    return serializeMarkdown(schema.topNodeType.createChecked(null, content));
+    const markdown = serializeMarkdown(
+      schema.topNodeType.createChecked(null, content),
+    );
+    // An address alone is for a browser as well, which wants nothing around.
+    const words = fragment.textBetween(0, fragment.size);
+    return markdown === `<${words}>` ? words : markdown;
   } catch {
     return fragment.textBetween(0, fragment.size, "\n\n");
   }

@@ -199,16 +199,22 @@ function piecesOf(text: string): string[] {
   return [...pieces, text.slice(from)];
 }
 
+/** Signs that are to be read as they are, out of the way meanwhile. */
+const hidden = (text: string) =>
+  text.replace(/[!-/:-@[-`{-~]/g, (sign) =>
+    String.fromCharCode(HIDDEN + sign.charCodeAt(0)),
+  );
+
 /** What is inside a line, without its signs. */
 const plainWords = (text: string) =>
   text
     // Escaped characters are hidden first, so that `\*` starts nothing.
-    .replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) =>
-      String.fromCharCode(HIDDEN + char.charCodeAt(0)),
+    .replace(/\\([!-/:-@[-`{-~])/g, (_, sign: string) => hidden(sign))
+    .replace(/<((?:https?|ftp|mailto):[^<>\s]+)>/g, (_, address: string) =>
+      hidden(address),
     )
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/<((?:https?|mailto):[^>\s]+)>/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2")
     .replace(/\*(?=\S)(.+?)(?<=\S)\*/g, "$1")

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { Fragment, type Node } from "prosemirror-model";
+import { Fragment, type MarkType, type Node } from "prosemirror-model";
+import { Transform } from "prosemirror-transform";
+import { expectSteady } from "../testing";
 import { looksLikeMarkdown, parseMarkdown } from "./parser";
 import { isSafeHref, isSafeSrc, schema } from "./schema";
 import {
@@ -10,6 +12,19 @@ import {
 
 const roundTrip = (markdown: string) =>
   serializeMarkdown(parseMarkdown(markdown));
+
+/** Where its links lead. */
+function linksOf(doc: Node): string[] {
+  const links: string[] = [];
+  doc.descendants(({ marks }) => {
+    links.push(
+      ...marks
+        .filter(({ type }) => type === schema.marks.link)
+        .map(({ attrs }) => attrs.href),
+    );
+  });
+  return links;
+}
 
 describe("parseMarkdown", () => {
   test("reads headings, emphasis, code and links", () => {
@@ -58,17 +73,33 @@ describe("parseMarkdown", () => {
   });
 
   test("links web addresses, not domain names, and shows HTML as text", () => {
-    const doc = parseMarkdown("See https://example.com and node.js <b>x</b>");
-    const links: string[] = [];
-    doc.descendants((node) => {
-      for (const mark of node.marks) {
-        if (mark.type.name === "link") {
-          links.push(mark.attrs.href);
-        }
-      }
-    });
-    expect(links).toEqual(["https://example.com"]);
+    const doc = parseMarkdown(
+      "See https://example.com, not example.org, a@example.org or <b>x</b>",
+    );
+    expect(linksOf(doc)).toEqual(["https://example.com"]);
     expect(doc.textContent).toContain("<b>x</b>");
+  });
+
+  test("takes a sign escaped in an address for that sign", () => {
+    for (const [markdown, address] of [
+      ["Voir https://a.fr/Pain\\_(aliment).", "https://a.fr/Pain_(aliment)"],
+      ["Voir https://a.fr/\\~lea/\\*", "https://a.fr/~lea/"],
+      ["\\[https://a.fr/x_y\\]", "https://a.fr/x_y"],
+      ["https://a.fr/x\\\nsuite", "https://a.fr/x"],
+      ["https://a.fr/__init__.py", "https://a.fr/__init__.py"],
+      [
+        "`https://a.fr/x\\_y` https://a.fr/🍞\\_ ",
+        "https://a.fr/%F0%9F%8D%9E_",
+      ],
+    ]) {
+      expect(linksOf(parseMarkdown(markdown)), markdown).toEqual([address]);
+    }
+    expect(parseMarkdown("https://a.fr/🍞\\_(b) fin").textContent).toBe(
+      "https://a.fr/🍞_(b) fin",
+    );
+    expect(parseMarkdown("https://a.fr/x\\\nsuite").child(0).childCount).toBe(
+      3,
+    );
   });
 
   test("gives an empty paragraph for an empty note", () => {
@@ -339,6 +370,17 @@ describe("fragmentToMarkdown", () => {
     const list = doc.child(1);
     expect(fragmentToMarkdown(list.content)).toBe("- one\n- two");
   });
+
+  test("leaves an address alone as a browser wants it", () => {
+    const copied = (markdown: string) =>
+      fragmentToMarkdown(parseMarkdown(markdown).content);
+    expect(copied("https://a.fr/Pain_(aliment)")).toBe(
+      "https://a.fr/Pain_(aliment)",
+    );
+    expect(copied("Voir https://a.fr/x")).toBe("Voir <https://a.fr/x>");
+    expect(copied("[ici](https://a.fr/x)")).toBe("[ici](https://a.fr/x)");
+    expect(copied("\\<b>")).toBe("<b>");
+  });
 });
 
 describe("the highlighter", () => {
@@ -407,24 +449,38 @@ describe("looksLikeMarkdown", () => {
 });
 
 describe("a text made to be slow", () => {
-  /** Seconds, when every sign is tried against all that follows. */
-  const quickly = (run: () => unknown) => {
-    const start = performance.now();
-    run();
-    expect(performance.now() - start).toBeLessThan(1000);
-  };
+  const signs = (bit: string) => (length: number) =>
+    bit.repeat(length / bit.length);
+  const written = (text: string) =>
+    serializeMarkdown(
+      schema.topNodeType.create(
+        null,
+        schema.nodes.paragraph.create(null, schema.text(text)),
+      ),
+    );
 
   test("is read, recognized and written in no time", () => {
-    const columns = ":::: columns\n::: column\n".repeat(5000);
-    quickly(() => parseMarkdown(columns));
-    quickly(() => parseMarkdown(`${columns}:::`));
-    quickly(() => looksLikeMarkdown("[".repeat(200_000)));
-    const blanks = `a${" ".repeat(200_000)}b`;
-    const note = schema.topNodeType.create(
-      null,
-      schema.nodes.paragraph.create(null, schema.text(blanks)),
+    const columns = signs(":::: columns\n::: column\n");
+    expectSteady((length) => parseMarkdown(columns(length)));
+    expectSteady((length) => parseMarkdown(`${columns(length)}:::`));
+    expectSteady((length) => looksLikeMarkdown("[".repeat(length)));
+    expectSteady((length) => trimMarkdown(written(`a${" ".repeat(length)}b`)));
+  });
+
+  test("so are addresses, and what looks like some", () => {
+    for (const bit of [
+      "https://",
+      "https://a.fr/\\_(",
+      "https://a.fr]",
+      "https://a.fr/(<",
+      "mailto:a@b.fr ",
+    ]) {
+      expectSteady((length) => parseMarkdown(signs(bit)(length)));
+      expectSteady((length) => written(signs(bit)(length)));
+    }
+    expectSteady((length) =>
+      parseMarkdown(`https://a.fr/\\_${"*".repeat(length)}a`),
     );
-    quickly(() => trimMarkdown(serializeMarkdown(note)));
   });
 });
 
@@ -515,8 +571,40 @@ describe("what a save must not change", () => {
       expect(reloaded(doc(line(words))).child(0).type).toBe(paragraph);
     }
     for (const title of ["Langage C #", "#", "Partie ##"]) {
-      const heading = schema.nodes.heading.create(null, schema.text(title));
-      expect(reloaded(doc(heading)).child(0).textContent).toBe(title);
+      const { heading } = schema.nodes;
+      const words = schema.text(title);
+      for (const typed of [words, [words, hard_break.create()]]) {
+        const [back] = reloaded(doc(heading.create(null, typed))).children;
+        expect(back.textContent).toBe(title);
+      }
+    }
+  });
+
+  test("an address comes back as it was typed, with what is around it", () => {
+    const address = "https://a.fr/Pain_(aliment)/~b*c?d==e";
+    const { highlight, strike, strong } = schema.marks;
+    const typed = (words: string, ...marks: MarkType[]) =>
+      schema.text(
+        words,
+        marks.map((type) => type.create()),
+      );
+    for (const line of [
+      [typed(address)],
+      [typed(`Voir [${address}], ou é${address}.`)],
+      [typed("Voir "), typed(address, highlight), typed(" ici")],
+      [typed(address, strike), typed("ici")],
+      [typed(`${address}/`), typed("gras", strong)],
+      [typed(address), hard_break.create(), typed("suite")],
+    ]) {
+      const note = doc(paragraph.create(null, line));
+      const back = reloaded(note);
+      const withoutLinks = new Transform(back).removeMark(
+        0,
+        back.content.size,
+        schema.marks.link,
+      ).doc;
+      expect(withoutLinks.toString()).toBe(note.toString());
+      expect(linksOf(back)[0]).toStartWith(address);
     }
   });
 
