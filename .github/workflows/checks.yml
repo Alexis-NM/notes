@@ -50,19 +50,22 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - name: An empty database, and a key for the time of the tests
-        run: |
-          docker compose up --detach --wait
-          sed "s|^NOTES_KEY=.*|NOTES_KEY=$(openssl rand -base64 32)|" env.example > .env.local
-      - run: bun run migrate
+      - run: docker compose up --detach --wait
+      # On an empty database, where every migration runs first.
       - run: bun run test:db
 
   browsers:
-    name: In the browsers
+    name: In the browsers (${{ matrix.half }})
+    # What reaches main has been through it on dev: the same commit.
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1/2, 2/2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,4 +82,12 @@ jobs:
         env:
           SITE_TOTP_SECRET: any, it is read again when the site starts
       # On a database of its own, with a password made for the time of the tests.
-      - run: bun run test:ui
+      - run: bun run test:ui --shard ${{ matrix.half }}
+      # Nothing private in it: that password is no longer worth anything.
+      - name: What led to a failure, to be seen again step by step
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browsers-${{ strategy.job-index }}
+          path: test-results
+          retention-days: 7
