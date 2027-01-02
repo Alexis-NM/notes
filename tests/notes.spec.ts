@@ -5,6 +5,9 @@ import { App, expect, test } from "./app";
 
 const named = (name: string) => `${name} ${crypto.randomUUID().slice(0, 8)}`;
 
+/** By its title: a folder just made has the same words, for a moment. */
+const NEW_FOLDER = 'button[title="Nouveau dossier"]:visible';
+
 test("a note is there when one comes back to it", async ({ app, page }) => {
   const title = named("Revenue");
   const path = await app.open(`# ${title}`);
@@ -122,8 +125,7 @@ test("a folder: made, filled, renamed, deleted, brought back", async ({
     await app.choose(`Actions : ${name}`, line);
   };
 
-  // Not by its words, those of a folder just made as well.
-  await app.press(page.getByTitle("Nouveau dossier", { exact: true }));
+  await app.press(page.locator(NEW_FOLDER));
   await expect(field).toBeFocused();
   await app.keyboard();
   await app.expectInSight(field);
@@ -146,7 +148,7 @@ test("a folder: made, filled, renamed, deleted, brought back", async ({
 
   await choose(renamed, "Supprimer le dossier");
   await expect(held).toBeHidden();
-  const undo = page.getByRole("button", { name: "Annuler" });
+  const undo = app.menu("Annuler");
   await app.expectInSight(undo);
   await app.press(undo);
   await expect(held).toBeVisible();
@@ -176,7 +178,7 @@ test("a folder more, at the end of a long list: its name is in sight", async ({
     await field.fill(name);
     await field.press("Enter");
   };
-  await app.press(page.getByTitle("Nouveau dossier", { exact: true }));
+  await app.press(page.locator(NEW_FOLDER));
   await call(holder);
   for (let i = 10; i < 24; i++) {
     await inside();

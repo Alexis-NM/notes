@@ -14,6 +14,7 @@ import { Menu, MenuItem, MenuLink, MenuSeparator } from "./Menu";
 import { Preferences } from "./Preferences";
 import styles from "./Scratch.module.scss";
 import { useToast } from "./Toast";
+import { UndoArrows, useSteps } from "./UndoArrows";
 import { useTypingFade } from "./useTypingFade";
 import { useUndoRemoval } from "./useUndoRemoval";
 
@@ -44,6 +45,7 @@ export function Scratch() {
   }, []);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [toast, showToast, clearToast] = useToast();
+  const [steps, tellSteps] = useSteps();
   const removal = useUndoRemoval(showToast, clearToast, () =>
     editor.current?.undo(),
   );
@@ -111,6 +113,10 @@ export function Scratch() {
           <span className={styles.domain}>.ondes.dev</span>
         </span>
         <div className={styles.tools}>
+          <UndoArrows
+            onStep={(step) => editor.current?.step(step)}
+            steps={steps}
+          />
           <Menu icon="more" label="Menu de la note" onToggle={readyPdf}>
             <MenuItem
               icon="copy"
@@ -174,7 +180,8 @@ export function Scratch() {
           autoFocus
           initial={readScratch}
           label="Note"
-          onChange={({ remote }) => {
+          onChange={({ remote, steps }) => {
+            tellSteps(steps);
             if (!remote) {
               removal.typed();
               pending.current = true;

@@ -29,9 +29,13 @@ test("the public page: erased, and brought back", async ({ app, page }) => {
   await page.goto("/");
   await app.write();
   await app.type("Un mot.");
+  await app.press(app.menu("Annuler la modification"));
+  await expect(app.text).not.toContainText("Un mot.");
+  await app.press(app.menu("Rétablir la modification"));
+  await expect(app.text).toContainText("Un mot.");
   await app.choose("Menu de la note", "Effacer la note");
   await expect(app.text).not.toContainText("Un mot.");
-  await app.press(page.getByRole("button", { name: "Annuler" }));
+  await app.press(app.menu("Annuler"));
   await expect(app.text).toContainText("Un mot.");
 });
 

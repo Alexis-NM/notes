@@ -224,6 +224,32 @@ test("undone and done again, step by step", async ({ app, page }) => {
   await app.expectSaved("un deux");
 });
 
+test("undone and done again with the arrows of the bar", async ({
+  app,
+  page,
+}) => {
+  await app.open();
+  const undo = app.menu("Annuler la modification");
+  const redo = app.menu("Rétablir la modification");
+  await app.write();
+  // A blank page stays blank.
+  await expect(undo).toBeHidden();
+  await app.type("un");
+  await expect(redo).toHaveAttribute("aria-disabled", "true");
+  await page.waitForTimeout(600);
+  await app.type(" deux");
+  await app.expectSaved("un deux");
+  await app.press(undo);
+  await app.expectSaved("un");
+  await app.press(redo);
+  await app.expectSaved("un deux");
+  await expect(redo).toHaveAttribute("aria-disabled", "true");
+  // The cursor, and the keyboard of a phone, are still there.
+  await expect(app.text).toBeFocused();
+  await app.type(" trois");
+  await app.expectSaved("un deux trois");
+});
+
 test("a word corrected by the phone", async ({ app, page }) => {
   await app.open("# Courses\n\nAcheter du pian");
   await app.write();
@@ -316,14 +342,14 @@ test("a block of code begun by mistake goes with Backspace", async ({
   await app.expectSaved("texte");
 });
 
-test("what is erased from a menu comes back alone", async ({ app, page }) => {
+test("what is erased from a menu comes back alone", async ({ app }) => {
   await app.open(`un\n\n${TABLE}`);
   await app.write("deux");
   await app.type("!");
   await app.choose("Actions de la colonne", "Supprimer le tableau");
   // The cursor is where it was, on an empty line.
   await app.expectSaved("un\n\n\u00a0");
-  await app.press(page.getByRole("button", { name: "Annuler" }));
+  await app.press(app.menu("Annuler"));
   await app.expectSaved(`un\n\n${TABLE.replace("deux", "deux!")}`);
 });
 

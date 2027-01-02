@@ -22,7 +22,7 @@ test("what is deleted for good can be taken back, for a moment", async ({
     rows.filter({ hasText: title }),
   );
   const said = page.getByRole("status");
-  const undo = page.getByRole("button", { name: "Annuler" });
+  const undo = app.menu("Annuler");
 
   await app.press(first.getByRole("button", { name: /pour de bon/ }));
   await expect(said).toContainText("Note supprimée pour de bon.");

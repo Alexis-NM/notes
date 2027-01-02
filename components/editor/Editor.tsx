@@ -1,6 +1,12 @@
 "use client";
 
-import { closeHistory, undo as undoCommand } from "prosemirror-history";
+import {
+  closeHistory,
+  redo as redoCommand,
+  redoDepth,
+  undo as undoCommand,
+  undoDepth,
+} from "prosemirror-history";
 import { EditorState, Selection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import {
@@ -15,6 +21,7 @@ import {
   useState,
 } from "react";
 import { Icon } from "@/components/Icon";
+import type { Steps } from "@/components/UndoArrows";
 import {
   type Formatting,
   formattingOf,
@@ -52,6 +59,8 @@ export interface EditorHandle {
   markdown(): string;
   /** Shows the server's text, as a change no one typed and undo skips. */
   replace(markdown: string): void;
+  /** One change undone, or done again, without taking the focus. */
+  step(step: keyof Steps): void;
   undo(): void;
 }
 
@@ -68,8 +77,11 @@ interface EditorProps {
   label: string;
   /** The notes this one can link, in the private space. */
   notes?: NoteBook;
-  /** After each change of the text: `remote` when it came from replace(). */
-  onChange?: (change: { remote: boolean }) => void;
+  /**
+   * After each change of the text: `remote` when it came from replace(), and
+   * the steps there are to take from there.
+   */
+  onChange?: (change: { remote: boolean; steps: Steps }) => void;
   /** The notes linked in the text, when they change. */
   onLinks?: (ids: ReadonlySet<string>) => void;
   /** A line, a table, deleted from its menu: where to offer to undo it. */
@@ -155,7 +167,12 @@ export function Editor({
     setChoosing(null);
   };
 
-  const changed = useEffectEvent((remote: boolean) => onChange?.({ remote }));
+  const changed = useEffectEvent((remote: boolean, state: EditorState) =>
+    onChange?.({
+      remote,
+      steps: { redo: redoDepth(state) > 0, undo: undoDepth(state) > 0 },
+    }),
+  );
   /** The notes linked, as last told: their ids, in a row. */
   const told = useRef<string | null>(null);
   const tellLinks = useEffectEvent((doc: EditorState["doc"]) => {
@@ -198,7 +215,7 @@ export function Editor({
               sameTitle(current, first) ? current : first,
             );
             tellLinks(instance.state.doc);
-            changed(tr.getMeta(REMOTE) === true);
+            changed(tr.getMeta(REMOTE) === true, instance.state);
           }
           updates.tell();
         },
@@ -289,7 +306,7 @@ export function Editor({
     setTitle(titleIconOf(instance.state.doc));
     tellLinks(instance.state.doc);
     // The text shown, as a change no one typed: counts can start.
-    changed(true);
+    changed(true, instance.state);
     return () => {
       last.current = instance.state;
       instance.destroy();
@@ -353,6 +370,13 @@ export function Editor({
               .setMeta(REMOTE, true)
               .setMeta("addToHistory", false),
           );
+        }
+      },
+      step(step) {
+        const current = view.current;
+        if (current) {
+          const command = step === "undo" ? undoCommand : redoCommand;
+          command(current.state, current.dispatch);
         }
       },
       undo() {

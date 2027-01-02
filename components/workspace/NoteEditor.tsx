@@ -22,6 +22,7 @@ import {
 } from "@/components/download";
 import { Editor, type EditorHandle } from "@/components/editor/Editor";
 import { Menu, MenuItem, MenuSeparator } from "@/components/Menu";
+import { UndoArrows, useSteps } from "@/components/UndoArrows";
 import { useTypingFade } from "@/components/useTypingFade";
 import { useUndoRemoval } from "@/components/useUndoRemoval";
 import {
@@ -79,6 +80,7 @@ export function NoteEditor({ note }: { note: Note }) {
   /** The copy of a conflict is on its way: one, however many clicks. */
   const copying = useRef(false);
   const [edited, setEdited] = useState(false);
+  const [steps, tellSteps] = useSteps();
   const offline = useOffline();
   const { folderId, parentId } = note;
   const place: Place = { folderId, parentId };
@@ -324,6 +326,12 @@ export function NoteEditor({ note }: { note: Note }) {
           </Suspense>
         }
       >
+        {!trashed && (
+          <UndoArrows
+            onStep={(step) => editor.current?.step(step)}
+            steps={steps}
+          />
+        )}
         <SaveStatus edited={edited} offline={offline} status={status} />
         <Menu icon="more" label="Menu de la note" onToggle={readyPdf}>
           <MenuItem icon="compose" onSelect={() => newNote(place)}>
@@ -464,7 +472,8 @@ export function NoteEditor({ note }: { note: Note }) {
           initial={() => note.content}
           label="Note"
           notes={book}
-          onChange={({ remote }) => {
+          onChange={({ remote, steps }) => {
+            tellSteps(steps);
             if (!remote) {
               removal.typed();
               setEdited(true);

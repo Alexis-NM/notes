@@ -38,6 +38,7 @@ const PATHS = {
   quote: "M5.5 5.5v13M10 8h8.5M10 12h8.5M10 16h5.5",
   page: "M6 4.5h8l4 4v11H6zM14 4.5v4h4M9 12.5h6M9 16h6",
   plus: "M12 5.5v13M5.5 12h13",
+  redo: "M15 5l4.5 4.5L15 14M19.5 9.5H10a5 5 0 0 0 0 10h3.5",
   rule: "M4.5 12h15",
   pencil: "M14.5 5.5l4 4L8.5 19.5h-4v-4zM12.5 7.5l4 4",
   search: "M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l4.5 4.5",
@@ -53,6 +54,7 @@ const PATHS = {
   sidebar:
     "M5 5h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9.5 5v14",
   trash: "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6",
+  undo: "M9 5 4.5 9.5 9 14M4.5 9.5H14a5 5 0 0 1 0 10h-3.5",
 } as const;
 
 export type IconName = keyof typeof PATHS;
