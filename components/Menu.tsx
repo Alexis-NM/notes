@@ -69,14 +69,26 @@ export function Menu({
 
   // Then the focus: on its first item from the keyboard, else on the menu,
   // where the arrows find it. Not while writing on a phone, whose keyboard
-  // would fold, and the page move with it.
+  // would fold, and the page move with it: the text then keeps the focus,
+  // and Escape, which it would keep to itself, is heard before it.
   useEffect(() => {
-    if (open && !writing()) {
-      const first =
-        document.documentElement.dataset.keyboard !== undefined &&
-        menu.current?.querySelector<HTMLElement>(ITEMS);
-      (first || menu.current)?.focus({ preventScroll: true });
+    if (!open) {
+      return;
     }
+    if (writing()) {
+      const close = (event: globalThis.KeyboardEvent) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          menu.current?.hidePopover();
+        }
+      };
+      window.addEventListener("keydown", close, true);
+      return () => window.removeEventListener("keydown", close, true);
+    }
+    const first =
+      document.documentElement.dataset.keyboard !== undefined &&
+      menu.current?.querySelector<HTMLElement>(ITEMS);
+    (first || menu.current)?.focus({ preventScroll: true });
   }, [open]);
 
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
