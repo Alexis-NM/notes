@@ -4,7 +4,7 @@ import type { Mark, Node } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { usePlaced } from "@/components/place";
+import { beforeKeyboard, usePlaced } from "@/components/place";
 import { isSafeHref, schema } from "@/lib/markdown/schema";
 import { noteIdOf, notePath, UNTITLED } from "@/lib/notes";
 import styles from "./Editor.module.scss";
@@ -117,6 +117,7 @@ export function LinkBubble({
   onEdit: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const [early] = useState(beforeKeyboard);
   const list = useId();
   const linked = notes && link ? noteIdOf(link.href) : null;
   const [draft, setDraft] = useState(linked ? "" : (link?.href ?? ""));
@@ -287,6 +288,7 @@ export function LinkBubble({
     // biome-ignore lint/a11y/noStaticElementInteractions: only keeps the editor's focus; the actions are buttons and a link.
     <div
       className={styles.bubble}
+      data-early={early || undefined}
       onMouseDown={(event) => event.preventDefault()}
       ref={box}
     >

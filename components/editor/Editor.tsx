@@ -27,7 +27,7 @@ import { schema } from "@/lib/markdown/schema";
 import { serializeMarkdown } from "@/lib/markdown/serializer";
 import type { Box } from "@/lib/place";
 import { BlockHandle } from "./BlockHandle";
-import { cursorMargins, keepInSight } from "./caret";
+import { cursorMargins, cursorThresholds, keepInSight } from "./caret";
 import styles from "./Editor.module.scss";
 import { EmojiPicker } from "./EmojiPicker";
 import { FormatBar } from "./FormatBar";
@@ -254,7 +254,7 @@ export function Editor({
         },
         nodeViews: nodeViewsFor(notes),
         scrollMargin: cursorMargins,
-        scrollThreshold: cursorMargins,
+        scrollThreshold: cursorThresholds,
         state:
           from ??
           EditorState.create({

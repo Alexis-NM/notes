@@ -588,6 +588,12 @@
   font-family: var(--font-ui);
   font-size: $text-sm;
   line-height: 1.4;
+
+  // Opened with the keyboard of a phone: once that one is there, and the
+  // page in its place (components/place.ts, beforeKeyboard).
+  &[data-early] {
+    animation: appear 160ms 480ms both cubic-bezier(0.16, 1, 0.3, 1);
+  }
 }
 
 // Of its parts, the address is the one that gets shorter.
