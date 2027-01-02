@@ -7,7 +7,8 @@
     calc(
       max(env(safe-area-inset-bottom), var(--hidden-below, 0px)) + #{$space-4}
     );
-  z-index: 20;
+  // And over the drawer of a phone, where things are deleted too.
+  z-index: 35;
   display: flex;
   justify-content: center;
   padding-inline: $space-4;
