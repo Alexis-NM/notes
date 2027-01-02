@@ -238,6 +238,7 @@ ne touche pas à une note changée depuis.
 |---|---|
 | ⌘B, ⌘I, ⌘E, ⇧⌘X, ⇧⌘H | Gras, italique, code, barré, surligné |
 | ⌘K | Lien sur la sélection ; ailleurs, la recherche dans les notes |
+| ⌘Z, ⇧⌘Z | Annuler, rétablir ; les deux flèches de la barre font de même |
 | ⌘⌥1 à ⌘⌥3, ⌘⌥0 | Titre 1 à 3, paragraphe |
 | ⇧⌘7, ⇧⌘8, ⇧⌘9 | Liste numérotée, à puces, de tâches |
 | ⌘Entrée | Cocher une tâche ; sortir d'un bloc de code |
@@ -287,7 +288,9 @@ ou `components/editor/safari.ts`, à refaire à la main, l'app installée :
 - une note neuve : une lettre, Retour, une autre ligne ; puis un mot que le clavier
   corrige ;
 - « / » et « [[ » dans une note vide, puis au bas d'une longue : la liste se pose une
-  fois et ne bouge plus ;
+  fois et ne bouge plus, même une seconde après, quand la note s'enregistre ;
+- une ligne touchée en bas d'une longue note : la page ne monte qu'une fois ;
+- les flèches de la barre pendant qu'on écrit : le clavier reste ouvert ;
 - un lien touché en bas de l'écran : sa bulle au-dessus du clavier ;
 - une tâche cochée clavier ouvert : le curseur reste où il était ;
 - un dossier de plus quand il y en a déjà dix : son nom se voit pendant qu'on l'écrit ;
