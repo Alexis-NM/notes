@@ -10,7 +10,7 @@
     "check": "biome check",
     "fix": "biome check --write",
     "test": "bun test",
-    "test:db": "bun test --env-file=.env.local lib/queries.test.ts",
+    "test:db": "TEST_DATABASE=notes_test bun test lib/queries.test.ts",
     "test:ui": "playwright test",
     "migrate": "bun scripts/migrate.ts",
     "hash-password": "bun scripts/hash-password.ts",
