@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Node } from "prosemirror-model";
-import {
-  type Command,
-  type EditorState,
-  Selection,
-  type Transaction,
-} from "prosemirror-state";
+import { type EditorState, Selection } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 import {
   addColumn,
@@ -22,7 +17,7 @@ import {
   tableAround,
   tableFromLine,
 } from "./tables";
-import { atCursor, markdownOf, stateOf } from "./testing";
+import { atCursor, markdownOf, press, stateOf } from "./testing";
 
 const TABLE = "| a | b |\n| :-- | --: |\n| 1 | 2 |\n| 3 | 4 |";
 
@@ -30,15 +25,6 @@ const written = (table: Node | null) =>
   table && markdownOf({ doc: table.type.schema.node("doc", null, table) });
 
 const table = (markdown = TABLE) => stateOf(markdown).doc.child(0);
-
-function run(state: EditorState, command: Command): EditorState | null {
-  let after: EditorState | null = null;
-  command(state, (tr: Transaction) => {
-    tr.doc.check();
-    after = state.apply(tr);
-  });
-  return after;
-}
 
 describe("changes to a table", () => {
   test("add a row or a column, aligned as the rest", () => {
@@ -93,43 +79,43 @@ describe("changes to a table", () => {
 describe("the keys in a table", () => {
   test("Tab goes cell by cell, and adds a row after the last", () => {
     const state = stateOf(TABLE, { before: "a" });
-    const next = run(state, crossCells(1)) as EditorState;
+    const next = press(state, crossCells(1)) as EditorState;
     expect(next.selection.$from.parent.textContent).toBe("b");
     expect(atCursor(next)).toBe("");
-    const below = run(next, crossCells(1)) as EditorState;
+    const below = press(next, crossCells(1)) as EditorState;
     expect(below.selection.$from.parent.textContent).toBe("1");
-    const last = run(stateOf(TABLE, { before: "4" }), crossCells(1));
+    const last = press(stateOf(TABLE, { before: "4" }), crossCells(1));
     expect(last?.doc.child(0).childCount).toBe(4);
     expect(tableAround((last as EditorState).selection.$from)?.cell).toEqual({
       column: 0,
       row: 3,
     });
-    const back = run(next, crossCells(-1)) as EditorState;
+    const back = press(next, crossCells(-1)) as EditorState;
     expect(back.selection.$from.parent.textContent).toBe("a");
   });
 
   test("Enter goes down the column, and adds a row under the last", () => {
     const state = stateOf(TABLE, { before: "2" });
-    const below = run(state, stepRow(1)) as EditorState;
+    const below = press(state, stepRow(1)) as EditorState;
     expect(below.selection.$from.parent.textContent).toBe("4");
-    const added = run(below, stepRow(1)) as EditorState;
+    const added = press(below, stepRow(1)) as EditorState;
     expect(added.doc.child(0).childCount).toBe(4);
     expect(tableAround(added.selection.$from)?.cell).toEqual({
       column: 1,
       row: 3,
     });
-    const up = run(below, stepRow(-1)) as EditorState;
+    const up = press(below, stepRow(-1)) as EditorState;
     expect(up.selection.$from.parent.textContent).toBe("2");
-    expect(run(stateOf("texte"), stepRow(1))).toBeNull();
+    expect(press(stateOf("texte"), stepRow(1))).toBeNull();
   });
 
   test("Backspace takes away a table that is empty, or all selected", () => {
     const empty = stateOf("|  |  |\n| --- | --- |\n|  |  |\n\naprès");
-    expect(markdownOf(run(empty, eraseTable) as EditorState)).toBe(
+    expect(markdownOf(press(empty, eraseTable) as EditorState)).toBe(
       "\u00a0\n\naprès",
     );
     const full = stateOf(TABLE);
-    expect(run(full, eraseTable)).toBeNull();
+    expect(press(full, eraseTable)).toBeNull();
     const last =
       full.doc.child(0).nodeSize -
       2 -
@@ -137,18 +123,18 @@ describe("the keys in a table", () => {
     const all = full.apply(
       full.tr.setSelection(CellSelection.create(full.doc, 2, last)),
     );
-    expect(run(all, eraseTable)?.doc.textContent).toBe("");
+    expect(press(all, eraseTable)?.doc.textContent).toBe("");
   });
 
   test("Enter makes a table of a line written as one", () => {
     const state = stateOf("\\| Nom \\| Prix \\|", { after: "Prix |" });
-    const after = run(state, tableFromLine) as EditorState;
+    const after = press(state, tableFromLine) as EditorState;
     expect(markdownOf(after)).toBe("| Nom | Prix |\n| --- | --- |\n|  |  |");
     expect(tableAround(after.selection.$from)?.cell).toEqual({
       column: 0,
       row: 1,
     });
-    expect(run(stateOf("a | b", { after: "b" }), tableFromLine)).toBeNull();
+    expect(press(stateOf("a | b", { after: "b" }), tableFromLine)).toBeNull();
   });
 
   test("and keeps the links, the marks and the images of that line", () => {
@@ -158,7 +144,7 @@ describe("the keys in a table", () => {
       `\\| ${line} \\| **gras** ou non \\| ![s](https://example.com/a.png) \\|`,
     );
     const end = state.apply(state.tr.setSelection(Selection.atEnd(state.doc)));
-    const after = run(end, tableFromLine) as EditorState;
+    const after = press(end, tableFromLine) as EditorState;
     expect(markdownOf(after)).toBe(
       `| ${line} | **gras** ou non | ![s](https://example.com/a.png) |\n| --- | --- | --- |\n|  |  |  |`,
     );
@@ -168,6 +154,6 @@ describe("the keys in a table", () => {
     const state = stateOf(
       "|  | ![s](https://example.com/a.png) |\n| --- | --- |\n|  |  |",
     );
-    expect(run(state, eraseTable)).toBeNull();
+    expect(press(state, eraseTable)).toBeNull();
   });
 });

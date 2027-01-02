@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { withEnvironment } from "./testing";
 import {
   base32Decode,
   base32Encode,
@@ -8,6 +9,7 @@ import {
   opensWithoutCode,
   otpauthUri,
   stepAt,
+  totpSecret,
 } from "./totp";
 
 // RFC 6238, appendix B: the SHA-1 secret, and the 8-digit codes at given times.
@@ -34,7 +36,7 @@ describe("hotp", () => {
 });
 
 describe("matchingStep", () => {
-  const secret = base32Decode(newSecret());
+  const secret = RFC_SECRET;
   const now = 1_795_000_000_000;
   const step = stepAt(now);
 
@@ -70,7 +72,15 @@ describe("base32", () => {
     expect(base32Decode(text.toLowerCase().replace(/(.{4})/g, "$1 "))).toEqual(
       bytes,
     );
-    expect(() => base32Decode("01!")).toThrow();
+    // Every letter of it, each in its place (RFC 4648).
+    const all = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    expect(base32Decode(all).toString("hex")).toBe(
+      "00443214c74254b635cf84653a56d7c675be77df",
+    );
+    expect(base32Encode(base32Decode(all))).toBe(all);
+    for (const wrong of ["0", "1", "8", "9", "A!", "É"]) {
+      expect(() => base32Decode(wrong), wrong).toThrow("Not base32.");
+    }
   });
 
   test("makes 20-byte secrets", () => {
@@ -78,11 +88,24 @@ describe("base32", () => {
   });
 });
 
-describe("without a secret", () => {
-  test("the site stays closed; a computer where it is developed opens", () => {
+describe("the secret of the environment", () => {
+  test("without one, the site stays closed; where it is developed, it opens", async () => {
+    await withEnvironment({ SITE_TOTP_SECRET: undefined }, async () => {
+      expect(totpSecret()).toBeNull();
+    });
     expect(opensWithoutCode("production")).toBe(false);
     expect(opensWithoutCode("development")).toBe(true);
     expect(opensWithoutCode("test")).toBe(true);
+  });
+
+  test("is refused when it is too short to hold", async () => {
+    const of = (length: number) => base32Encode(RFC_SECRET.subarray(0, length));
+    await withEnvironment({ SITE_TOTP_SECRET: of(15) }, async () => {
+      expect(() => totpSecret()).toThrow("too short");
+    });
+    await withEnvironment({ SITE_TOTP_SECRET: of(16) }, async () => {
+      expect(totpSecret()).toEqual(RFC_SECRET.subarray(0, 16));
+    });
   });
 });
 

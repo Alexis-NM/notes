@@ -230,6 +230,20 @@ describe("the PDF of a note", () => {
     expect(words(page)).toContain("Image : a.fr");
   });
 
+  test("asks for no image hosted elsewhere", () => {
+    const asked: string[] = [];
+    const imageOf = (src: string) => {
+      asked.push(src);
+      return null;
+    };
+    const [page] = pages(
+      "![](https://a.fr/b.png)\n\n![Autre](data:image/png;base64,AAAA)",
+      { imageOf },
+    );
+    expect(asked).toEqual(["data:image/png;base64,AAAA"]);
+    expect(words(page)).toContain("Image : a.fr");
+  });
+
   test("is a file any reader opens: each thing where the index says", () => {
     const made = pages(`# 🍞 Pain\n\n${long}`);
     const dots = { data: new Uint8Array(3), height: 1, width: 1 };
@@ -299,7 +313,10 @@ describe("the PDF of a note", () => {
       word = 0;
       const blocks = Array.from({ length: 1 + upTo(12) }, () => block());
       if (i % 3 === 0) {
-        blocks.push(
+        // Anywhere, with something after them or not.
+        blocks.splice(
+          upTo(blocks.length + 1),
+          0,
           `:::: columns\n::: column\n\n${block(3)}\n\n:::\n::: column\n\n${block(3)}\n\n:::\n::::`,
         );
       }

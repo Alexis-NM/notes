@@ -132,24 +132,18 @@ describe("serializeMarkdown", () => {
     }
   });
 
-  test("is stable: writing what it wrote changes nothing", () => {
-    for (const markdown of [
-      "* star bullets\n* become dashes",
-      "Setext\n======",
-      "a\nsoft break",
-      "| x |\n|---|\n| pipe \\| inside |",
-      "- loose\n\n- list",
-      "Text after\\\n- a break that looks like a list",
+  test("writes other spellings of a thing its own way, once for all", () => {
+    for (const [read, written] of [
+      ["* star", "- star"],
+      ["* star\n* other", "- star\n- other"],
+      ["- loose\n\n- list", "- loose\n\n- list"],
+      ["Setext\n======", "# Setext"],
+      ["a\nsoft break", "a soft break"],
+      ["| x |\n|---|\n| a \\| b |", "| x |\n| --- |\n| a \\| b |"],
     ]) {
-      const once = roundTrip(markdown);
-      expect(roundTrip(once)).toBe(once);
+      expect(roundTrip(read)).toBe(written);
+      expect(roundTrip(written)).toBe(written);
     }
-  });
-
-  test("normalizes other spellings of the same thing", () => {
-    expect(roundTrip("* star")).toBe("- star");
-    expect(roundTrip("Setext\n======")).toBe("# Setext");
-    expect(roundTrip("a\nsoft break")).toBe("a soft break");
   });
 
   test("escapes what would start a block after a line break", () => {
@@ -431,7 +425,7 @@ describe("looksLikeMarkdown", () => {
       "A [link](https://example.com)",
       ":::: columns\n::: column",
     ]) {
-      expect(looksLikeMarkdown(text)).toBe(true);
+      expect(looksLikeMarkdown(text), text).toBe(true);
     }
   });
 
@@ -443,7 +437,7 @@ describe("looksLikeMarkdown", () => {
       "un - tiret au milieu",
       "https://example.com",
     ]) {
-      expect(looksLikeMarkdown(text)).toBe(false);
+      expect(looksLikeMarkdown(text), text).toBe(false);
     }
   });
 });

@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { isSealed, keyFrom, place, seal, unseal } from "./crypto";
+import {
+  isSealed,
+  keyFrom,
+  keysFromEnvironment,
+  place,
+  seal,
+  unseal,
+} from "./crypto";
+import { withEnvironment } from "./testing";
 
 const key = randomBytes(32);
 const other = randomBytes(32);
@@ -25,13 +33,20 @@ describe("seal and unseal", () => {
     expect(unseal(seal("", where, key), where, { current: key })).toBe("");
   });
 
-  test("refuse a value moved to another note or another column", () => {
-    const sealed = seal("secret", where, key);
-    const elsewhere = place.noteContent("2c9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed");
-    expect(() => unseal(sealed, elsewhere, { current: key })).toThrow();
-    expect(() =>
-      unseal(sealed, place.noteTitle(id), { current: key }),
-    ).toThrow();
+  test("open a value in its own place only", () => {
+    const another = "2c9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed";
+    const places = Object.values(place).flatMap((of) => [of(id), of(another)]);
+    for (const from of places) {
+      const sealed = seal("secret", from, key);
+      const opening = places.filter((to) => {
+        try {
+          return unseal(sealed, to, { current: key }) === "secret";
+        } catch {
+          return false;
+        }
+      });
+      expect(opening).toEqual([from]);
+    }
   });
 
   test("refuse a value altered in any way", () => {
@@ -73,8 +88,25 @@ describe("seal and unseal", () => {
   });
 });
 
-describe("keyFrom", () => {
-  test("wants 32 bytes in base64", () => {
+describe("the keys of the environment", () => {
+  const [now, before] = [key, other].map((bytes) => bytes.toString("base64"));
+
+  test("are the one to seal with, and the one before it if there is one", async () => {
+    const alone = { NOTES_KEY: now, NOTES_KEY_PREVIOUS: undefined };
+    await withEnvironment(alone, async () => {
+      expect(keysFromEnvironment()).toEqual({ current: key });
+    });
+    const both = { NOTES_KEY: now, NOTES_KEY_PREVIOUS: before };
+    await withEnvironment(both, async () => {
+      expect(keysFromEnvironment()).toEqual({ current: key, previous: other });
+    });
+    const damaged = { NOTES_KEY: now, NOTES_KEY_PREVIOUS: "abc" };
+    await withEnvironment(damaged, async () => {
+      expect(keysFromEnvironment).toThrow("NOTES_KEY_PREVIOUS must hold");
+    });
+  });
+
+  test("are 32 bytes, in base64", () => {
     expect(keyFrom(randomBytes(32).toString("base64"), "K").length).toBe(32);
     expect(() => keyFrom(undefined, "K")).toThrow("K is not set.");
     expect(() => keyFrom(randomBytes(16).toString("base64"), "K")).toThrow(

@@ -1,8 +1,32 @@
-// For the tests: whether a text made to be slow is.
+// What the tests share.
 
 import { expect } from "bun:test";
 
-/** What something takes of the processor, in milliseconds: the rest of a busy machine does not count. */
+/** With these variables for the time of a test, then as before. */
+export async function withEnvironment(
+  variables: Record<string, string | undefined>,
+  run: () => Promise<void>,
+) {
+  const set = (values: Record<string, string | undefined>) => {
+    for (const name of Object.keys(variables)) {
+      if (values[name] === undefined) {
+        // Assigning undefined would leave the text "undefined".
+        delete process.env[name];
+      } else {
+        process.env[name] = values[name];
+      }
+    }
+  };
+  const before = { ...process.env };
+  set(variables);
+  try {
+    await run();
+  } finally {
+    set(before);
+  }
+}
+
+/** What it takes of the processor, in milliseconds: others do not count. */
 function spent(run: () => unknown): number {
   const before = process.cpuUsage();
   run();

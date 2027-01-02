@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   addressKey,
   afterLogin,
+  checkPassword,
   clientAddress,
   deviceLabel,
+  expiredSessionCookie,
   failureWait,
   HOME,
   hashPassword,
@@ -16,6 +18,7 @@ import {
   tokenId,
   verifyPassword,
 } from "./auth";
+import { withEnvironment } from "./testing";
 
 const SECRET = "s".repeat(64);
 const NOW = 1_795_000_000_000;
@@ -60,6 +63,27 @@ describe("hashPassword and verifyPassword", () => {
   test("accept a hash pasted with a line break after it", async () => {
     const hash = await hashPassword("x");
     expect(await verifyPassword("x", `${hash}\n`)).toBe(true);
+  });
+});
+
+describe("checkPassword", () => {
+  test("lets no one in without a hash to compare with", async () => {
+    await withEnvironment({ SITE_PASSWORD_HASH: undefined }, async () => {
+      expect(() => checkPassword("x")).toThrow("SITE_PASSWORD_HASH is not set");
+    });
+  });
+
+  test("refuses one too long without hashing it", async () => {
+    const long = "x".repeat(1025);
+    const hash = await hashPassword(long);
+    await withEnvironment({ SITE_PASSWORD_HASH: hash }, async () => {
+      expect(await checkPassword(long)).toBe(false);
+      expect(await checkPassword(long.slice(1))).toBe(false);
+    });
+    const most = await hashPassword(long.slice(1));
+    await withEnvironment({ SITE_PASSWORD_HASH: most }, async () => {
+      expect(await checkPassword(long.slice(1))).toBe(true);
+    });
   });
 });
 
@@ -115,6 +139,7 @@ describe("session cookies", () => {
   });
 
   test("refuse anything else", async () => {
+    const genuine = await signSession(NOW + DAY, token, SECRET);
     for (const value of [
       undefined,
       "",
@@ -124,26 +149,35 @@ describe("session cookies", () => {
       `${NOW + DAY}`,
       `${NOW + DAY}.${token}`,
       `${NOW + DAY}.${token}.`,
-      `${NOW + DAY}.short.${"A".repeat(43)}`,
-      `${NOW + DAY}.${token}.a.b`,
-      `-1.${token}.${"A".repeat(43)}`,
+      `${genuine}.more`,
+      genuine.slice(0, -1),
     ]) {
-      expect(await readSession(value, SECRET, NOW)).toBeNull();
+      expect(await readSession(value, SECRET, NOW), value).toBeNull();
+    }
+    // Signed all the same, but not as this app writes them.
+    for (const [expiry, name] of [
+      [NOW + DAY, "short"],
+      [NOW + DAY, `${token}x`],
+      [-1, token],
+      [Number.NaN, token],
+      [Number.POSITIVE_INFINITY, token],
+    ] as const) {
+      const signed = await signSession(expiry, name, SECRET);
+      expect(await readSession(signed, SECRET, NOW), signed).toBeNull();
     }
   });
 
   test("keep only a token's hash in the database", () => {
     expect(newToken()).toMatch(/^[\w-]{43}$/);
     expect(newToken()).not.toBe(newToken());
-    expect(tokenId(token)).toMatch(/^[0-9a-f]{64}$/);
-    expect(tokenId(token)).not.toContain(token);
-    expect(tokenId(token)).toBe(tokenId(token));
+    // Its SHA-256 (FIPS 180-2, B.1).
+    expect(tokenId("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 
   test("set a cookie once, for 90 days at most", async () => {
-    const secret = process.env.SESSION_SECRET;
-    process.env.SESSION_SECRET = SECRET;
-    try {
+    await withEnvironment({ SESSION_SECRET: SECRET }, async () => {
       const cookie = await sessionCookie(token, NOW);
       expect(SESSION_MAX).toBe(90 * DAY);
       expect(cookie.expires.getTime()).toBe(NOW + SESSION_MAX);
@@ -161,14 +195,14 @@ describe("session cookies", () => {
       expect(await readSession(cookie.value, SECRET, NOW + 90 * DAY)).toBe(
         null,
       );
-    } finally {
-      // Assigning undefined would leave the text "undefined".
-      if (secret === undefined) {
-        delete process.env.SESSION_SECRET;
-      } else {
-        process.env.SESSION_SECRET = secret;
-      }
-    }
+      // Taken back with the same attributes, or the browser keeps it.
+      const { expires, value, ...attributes } = cookie;
+      expect(expiredSessionCookie()).toEqual({
+        ...attributes,
+        expires: new Date(0),
+        value: "",
+      });
+    });
   });
 });
 
@@ -215,9 +249,10 @@ describe("afterLogin", () => {
       "",
       "/",
       "/login",
-      "https://evil.example",
-      "//evil.example",
-      "/\\evil.example",
+      "https://evil.example/notes",
+      "//evil.example/notes",
+      "/\\evil.example/notes",
+      "//notes/x",
       "/notes//evil.example",
       "/notes/../login",
       "/notesevil",
@@ -245,7 +280,6 @@ describe("addresses and devices", () => {
   test("addressKey keeps a keyed hash, not the address", () => {
     const key = addressKey("203.0.113.7", SECRET);
     expect(key).toMatch(/^[0-9a-f]{32}$/);
-    expect(key).not.toContain("203");
     expect(addressKey("203.0.113.7", SECRET)).toBe(key);
     expect(addressKey("203.0.113.7", "other")).not.toBe(key);
   });

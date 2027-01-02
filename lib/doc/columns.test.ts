@@ -1,27 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import type { Command, EditorState, Transaction } from "prosemirror-state";
+import type { EditorState } from "prosemirror-state";
 import {
   crossColumns,
   dissolveColumns,
   leaveColumn,
   makeColumns,
 } from "./columns";
-import { atCursor, find, markdownOf, stateOf } from "./testing";
+import { atCursor, find, markdownOf, press, stateOf } from "./testing";
 
 const columns = (...texts: string[]) =>
   `:::: columns\n${texts
     .map((text) => `::: column\n\n${text}\n\n:::`)
     .join("\n")}\n::::`;
-
-function run(state: EditorState, command: Command): EditorState | null {
-  let after: EditorState | null = null;
-  const done = command(state, (tr: Transaction) => {
-    tr.doc.check();
-    after = state.apply(tr);
-  });
-  expect(done).toBe(after !== null);
-  return after;
-}
 
 describe("makeColumns", () => {
   test("takes the line into the first, the cursor in the next", () => {
@@ -59,7 +49,7 @@ describe("makeColumns", () => {
 describe("leaveColumn", () => {
   test("puts a column at the end of the one before", () => {
     const state = stateOf(columns("un", "deux", "trois"), { before: "deux" });
-    const after = run(state, leaveColumn) as EditorState;
+    const after = press(state, leaveColumn) as EditorState;
     expect(markdownOf(after)).toBe(columns("un\n\ndeux", "trois"));
     expect(atCursor(after)).toBe("deux");
   });
@@ -68,7 +58,7 @@ describe("leaveColumn", () => {
     const state = stateOf(`${columns("un", "deux")}\n\naprès`, {
       before: "deux",
     });
-    const after = run(state, leaveColumn) as EditorState;
+    const after = press(state, leaveColumn) as EditorState;
     expect(markdownOf(after)).toBe("un\n\ndeux\n\naprès");
     expect(atCursor(after)).toBe("deux");
   });
@@ -82,7 +72,7 @@ describe("leaveColumn", () => {
         (state.selection.constructor as any).create(state.doc, empty),
       ),
     );
-    const after = run(at, leaveColumn) as EditorState;
+    const after = press(at, leaveColumn) as EditorState;
     expect(markdownOf(after)).toBe(columns("un", "trois"));
     expect(after.selection.$from.parent.textContent).toBe("un");
     expect(atCursor(after)).toBe("");
@@ -90,7 +80,7 @@ describe("leaveColumn", () => {
 
   test("undoes them all from the start of the first", () => {
     const state = stateOf(columns("un", "deux", "trois"), { before: "un" });
-    const after = run(state, leaveColumn) as EditorState;
+    const after = press(state, leaveColumn) as EditorState;
     expect(markdownOf(after)).toBe("un\n\ndeux\n\ntrois");
     expect(atCursor(after)).toBe("un");
   });
@@ -98,9 +88,9 @@ describe("leaveColumn", () => {
   test("leaves the rest of the text to Backspace", () => {
     for (const cursor of [{ after: "un" }, { before: "suite" }]) {
       const state = stateOf(columns("un\n\nsuite", "deux"), cursor);
-      expect(run(state, leaveColumn)).toBeNull();
+      expect(press(state, leaveColumn)).toBeNull();
     }
-    expect(run(stateOf("un", { before: "un" }), leaveColumn)).toBeNull();
+    expect(press(stateOf("un", { before: "un" }), leaveColumn)).toBeNull();
   });
 });
 
@@ -109,12 +99,12 @@ describe("crossColumns", () => {
     const state = stateOf(`${columns("un", "deux")}\n\naprès`, {
       before: "un",
     });
-    const second = run(state, crossColumns(1)) as EditorState;
+    const second = press(state, crossColumns(1)) as EditorState;
     expect(second.selection.$from.parent.textContent).toBe("deux");
     expect(atCursor(second)).toBe("");
-    const out = run(second, crossColumns(1)) as EditorState;
+    const out = press(second, crossColumns(1)) as EditorState;
     expect(atCursor(out)).toBe("après");
-    const back = run(second, crossColumns(-1)) as EditorState;
+    const back = press(second, crossColumns(-1)) as EditorState;
     expect(back.selection.$from.parent.textContent).toBe("un");
   });
 });

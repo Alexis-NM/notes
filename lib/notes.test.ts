@@ -12,10 +12,12 @@ import {
   isListOf,
   isPlace,
   isVersion,
+  newNotePath,
   noteIdOf,
   notePath,
   plainLine,
   plainText,
+  ROOT,
   snippetOf,
   splitAtMatch,
   splitIcon,
@@ -37,7 +39,7 @@ describe("checks", () => {
       "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed ",
       "x1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
     ]) {
-      expect(isId(value)).toBe(false);
+      expect(isId(value), `${value}`).toBe(false);
     }
   });
 
@@ -53,6 +55,7 @@ describe("checks", () => {
 
   test("isContent and isVersion", () => {
     expect(isContent("")).toBe(true);
+    expect(isContent("x".repeat(500_000))).toBe(true);
     expect(isContent("x".repeat(500_001))).toBe(false);
     expect(isContent(null)).toBe(false);
     expect(isVersion(0)).toBe(true);
@@ -78,8 +81,10 @@ describe("places and addresses", () => {
       { folderId: id },
       { folderId: id, parentId: id },
       { folderId: "x", parentId: null },
+      { folderId: null, parentId: "x" },
+      { folderId: null, parentId: 1 },
     ]) {
-      expect(isPlace(value)).toBe(false);
+      expect(isPlace(value), JSON.stringify(value)).toBe(false);
     }
   });
 
@@ -88,8 +93,24 @@ describe("places and addresses", () => {
     expect(isListOf([folder], isFolder)).toBe(true);
     expect(isListOf([], isFolder)).toBe(true);
     expect(isListOf([folder, null], isFolder)).toBe(false);
-    expect(isListOf([{ ...folder, name: " " }], isFolder)).toBe(false);
+    for (const wrong of [{ id: "x" }, { name: " " }, { parentId: "x" }]) {
+      expect(isListOf([folder, { ...folder, ...wrong }], isFolder)).toBe(false);
+    }
     expect(isListOf("ab", isId)).toBe(false);
+    const many = (length: number) => Array.from({ length }, () => id);
+    expect(isListOf(many(10_000), isId)).toBe(true);
+    expect(isListOf(many(10_001), isId)).toBe(false);
+  });
+
+  test("a new note's address says where it goes, by its id alone", () => {
+    const where = "2c1c7c4e-8f0a-4b6e-9d3a-1f2e3d4c5b6a";
+    expect(newNotePath(id, ROOT)).toBe(`/notes/${id}`);
+    expect(newNotePath(id, { folderId: where, parentId: null })).toBe(
+      `/notes/${id}?folder=${where}`,
+    );
+    expect(newNotePath(id, { folderId: null, parentId: where })).toBe(
+      `/notes/${id}?in=${where}`,
+    );
   });
 
   test("a note's address leads back to it, and no other does", () => {
@@ -101,7 +122,7 @@ describe("places and addresses", () => {
       `/notes/${id}?folder=${id}`,
       `https://example.com/notes/${id}`,
     ]) {
-      expect(noteIdOf(path)).toBeNull();
+      expect(noteIdOf(path), path).toBeNull();
     }
   });
 });
@@ -244,6 +265,9 @@ describe("search", () => {
     expect(folded).toBe("ete a noel");
     expect(from.length).toBe(folded.length);
     expect(from[folded.indexOf("noel")]).toBe("Été à ".length);
+    // An emoji is two letters to a program.
+    const cut = fold("🍞 Été");
+    expect("🍞 Été".slice(cut.from[cut.folded.indexOf("ete")])).toBe("Été");
   });
 
   test("snippetOf shows plain text around the first match", () => {

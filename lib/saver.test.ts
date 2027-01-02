@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { SaveResult } from "./notes";
 import { ROOT } from "./notes";
 import {
   browserDrafts,
+  conflictCopy,
   type Draft,
-  type DraftStore,
   fateOf,
   flushDrafts,
   markOf,
@@ -13,43 +13,73 @@ import {
   type SaverOptions,
 } from "./saver";
 
-/** Timers run by hand: `run()` fires every one due. */
-function manualTimers() {
-  let next = 0;
-  const due = new Map<number, () => void>();
+/** A clock moved by hand, which Date.now() tells too, and its timers. */
+function handClock() {
+  let now = Date.parse("2026-12-08T10:00:00Z");
+  let last = 0;
+  const due = new Map<number, { at: number; run: () => void }>();
+  setSystemTime(now);
+  /** That many milliseconds later; each timer rings at its time. */
+  const pass = async (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      const [next] = [...due]
+        .filter(([, { at }]) => at <= end)
+        .toSorted(([, a], [, b]) => a.at - b.at);
+      if (!next) {
+        break;
+      }
+      const [handle, { at, run }] = next;
+      due.delete(handle);
+      now = at;
+      setSystemTime(now);
+      run();
+      await settle();
+    }
+    now = end;
+    setSystemTime(now);
+  };
   return {
     timers: {
       clear: (handle: unknown) => due.delete(handle as number),
-      set: (run: () => void) => {
-        next++;
-        due.set(next, run);
-        return next;
+      set: (run: () => void, ms: number) => {
+        last++;
+        due.set(last, { at: now + ms, run });
+        return last;
       },
     },
+    pass,
     pending: () => due.size,
-    async run() {
-      const runs = [...due.values()];
-      due.clear();
-      for (const run of runs) {
-        run();
-      }
-      await settle();
-    },
+    /** To the next time something rings. */
+    run: () =>
+      pass(Math.max(0, ...[...due.values()].map(({ at }) => at - now))),
   };
 }
+afterEach(() => setSystemTime());
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function memoryDrafts(): DraftStore & { map: Map<string, Draft> } {
-  const map = new Map<string, Draft>();
-  return {
-    map,
-    all: () => Object.fromEntries(map),
-    delete: (id) => map.delete(id),
-    get: (id) => map.get(id) ?? null,
-    set: (id, draft) => map.set(id, draft),
-  };
+/** The storage of a browser, holding that much at most. */
+function memoryStorage(room = Number.POSITIVE_INFINITY) {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    removeItem: (key: string) => values.delete(key),
+    setItem: (key: string, value: string) => {
+      if (value.length > room) {
+        throw new DOMException("Full.", "QuotaExceededError");
+      }
+      values.set(key, value);
+    },
+  } as unknown as Storage;
+  return { storage, values };
 }
+
+/** The drafts, as the browser keeps them. */
+const draftsIn = (room?: number) => {
+  const { storage } = memoryStorage(room);
+  return browserDrafts(() => storage);
+};
 
 /** A server holding one note, answering as lib/db.ts's saveNote does. */
 function fakeServer(initial?: { content: string; version: number }) {
@@ -139,8 +169,8 @@ function setup(
 ) {
   const server = options.server ?? fakeServer();
   server.seed(ID);
-  const clock = manualTimers();
-  const drafts = memoryDrafts();
+  const clock = handClock();
+  const drafts = draftsIn();
   let text = options.content ?? "";
   const events: string[] = [];
   const saver = new NoteSaver({
@@ -190,6 +220,72 @@ describe("NoteSaver", () => {
     expect(events).toEqual(["created", "saved"]);
   });
 
+  test("waits for a pause, but not for more than four seconds", async () => {
+    const { clock, server, type } = setup();
+    type("a");
+    await clock.pass(699);
+    expect(server.requests).toHaveLength(0);
+    await clock.pass(1);
+    expect(server.requests).toHaveLength(1);
+    // Typed without a pause: a letter every half second.
+    for (let letter = 1; letter <= 8; letter++) {
+      type("a".repeat(1 + letter));
+      await clock.pass(500);
+      expect(server.requests, `${letter / 2} s`).toHaveLength(
+        letter < 8 ? 1 : 2,
+      );
+    }
+    expect(server.requests[1].content).toBe("a".repeat(9));
+  });
+
+  test("tries again after 2 seconds, then twice as long, up to 30", async () => {
+    const { clock, saver, server, type } = setup();
+    server.setOffline(true);
+    type("a");
+    await clock.pass(700);
+    let sent = 1;
+    for (const wait of [2, 4, 8, 16, 30, 30]) {
+      await clock.pass(wait * 1000 - 1);
+      expect(server.requests, `before ${wait} s`).toHaveLength(sent);
+      await clock.pass(1);
+      sent++;
+      expect(server.requests, `after ${wait} s`).toHaveLength(sent);
+    }
+    server.setOffline(false);
+    await clock.pass(30_000);
+    expect(saver.status).toBe("saved");
+    // And from the start, the next time.
+    server.setOffline(true);
+    type("ab");
+    await clock.pass(700);
+    await clock.pass(1999);
+    expect(server.requests).toHaveLength(sent + 2);
+    await clock.pass(1);
+    expect(server.requests).toHaveLength(sent + 3);
+  });
+
+  test("sends where a new note goes, and asks nothing once it is left", async () => {
+    const place = { folderId: ID, parentId: null };
+    const { clock, saver, server, type } = setup({ place });
+    type("rangée");
+    await clock.run();
+    expect(server.requests).toEqual([
+      { ...place, content: "rangée", id: ID, version: 0 },
+    ]);
+    type("rangée, puis");
+    saver.dispose();
+    await clock.pass(60_000);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  test("saves all the same when the browser has no room for a draft", async () => {
+    const { clock, saver, server, type } = setup({ drafts: draftsIn(10) });
+    type("plus long que la place");
+    await clock.run();
+    expect(saver.status).toBe("saved");
+    expect(server.notes.get(ID)?.content).toBe("plus long que la place");
+  });
+
   test("sends nothing when the text is back to what the server holds", async () => {
     const server = fakeServer({ content: "same", version: 3 });
     const { clock, saver, type } = setup({
@@ -210,11 +306,11 @@ describe("NoteSaver", () => {
     type("offline text");
     await clock.run();
     expect(saver.status).toBe("retrying");
-    expect(drafts.map.get(ID)?.content).toBe("offline text");
+    expect(drafts.get(ID)?.content).toBe("offline text");
     server.setOffline(false);
     await clock.run();
     expect(saver.status).toBe("saved");
-    expect(drafts.map.has(ID)).toBe(false);
+    expect(drafts.get(ID)).toBeNull();
     expect(server.notes.get(ID)?.content).toBe("offline text");
   });
 
@@ -255,6 +351,29 @@ describe("NoteSaver", () => {
     await saver.keepMine();
     expect(server.notes.get(ID)?.content).toBe("from the computer, more");
     expect(saver.status).toBe("saved");
+  });
+
+  test("goes on from the other version, when told to take it", async () => {
+    const server = fakeServer({ content: "base", version: 1 });
+    const options = { content: "base", server, version: 1 };
+    const { clock, drafts, saver, type } = setup(options);
+    await server.save({ ...ROOT, content: "theirs", id: ID, version: 1 });
+    type("mine");
+    await clock.run();
+    const theirs = saver.conflict;
+    expect(drafts.get(ID)?.content).toBe("mine");
+    if (theirs) {
+      saver.accept(theirs);
+    }
+    expect(saver.status).toBe("saved");
+    expect(saver.conflict).toBeNull();
+    expect(drafts.get(ID)).toBeNull();
+    type("theirs, and more");
+    await clock.run();
+    expect(server.notes.get(ID)).toMatchObject({
+      content: "theirs, and more",
+      version: 3,
+    });
   });
 
   test("takes the other version when nothing waits here", () => {
@@ -305,113 +424,158 @@ describe("NoteSaver", () => {
 });
 
 describe("flushDrafts", () => {
-  test("saves drafts made from the current version, copies the others", async () => {
+  const [A, B, COPY] = [1, 2, 9].map(
+    (n) => `${n}c1c7c4e-8f0a-4b6e-9d3a-1f2e3d4c5b6a`,
+  );
+  const IN_FOLDER = { folderId: B, parentId: null };
+
+  /** Drafts sent to a server holding those notes. */
+  function left(
+    drafts: Record<string, Partial<Draft>>,
+    held: Record<string, { content: string; version: number }> = {},
+  ) {
     const server = fakeServer();
-    server.notes.set("a", { content: "old a", trashed: false, version: 2 });
-    server.notes.set("b", {
-      content: "b moved on",
-      trashed: false,
-      version: 5,
-    });
-    const drafts = memoryDrafts();
-    drafts.set("a", { ...ROOT, content: "new a", version: 2 });
-    drafts.set("b", { ...ROOT, content: "my b", version: 4 });
-    drafts.set("c", { ...ROOT, content: "open c", version: 1 });
-    let ids = 0;
-    const result = await flushDrafts({
-      drafts,
-      newId: () => `copy-${++ids}`,
-      now: () => new Date("2026-12-08T10:00:00Z"),
-      open: (id) => id === "c",
-      save: server.save,
-    });
-    expect(result).toEqual({ created: 1, saved: 1 });
-    expect(server.notes.get("a")?.content).toBe("new a");
-    expect(server.notes.get("b")?.content).toBe("b moved on");
-    expect(server.notes.get("copy-1")?.content).toContain("my b");
-    expect(server.notes.get("copy-1")?.content).toStartWith(
-      "> Copie gardée le",
+    for (const [id, note] of Object.entries(held)) {
+      server.notes.set(id, { ...note, trashed: false });
+    }
+    const store = draftsIn();
+    for (const [id, draft] of Object.entries(drafts)) {
+      store.set(id, { ...ROOT, content: "Tapé", version: 1, ...draft });
+    }
+    return {
+      drafts: store,
+      flush: (options: Partial<Parameters<typeof flushDrafts>[0]> = {}) =>
+        flushDrafts({
+          drafts: store,
+          newId: () => COPY,
+          now: () => new Date(2026, 11, 8, 10, 0),
+          open: () => false,
+          save: server.save,
+          ...options,
+        }),
+      server,
+    };
+  }
+
+  test("saves what was made from the version there is", async () => {
+    const { drafts, flush, server } = left(
+      { [A]: { version: 2 }, [B]: { version: 0 } },
+      { [A]: { content: "Avant", version: 2 } },
     );
-    expect([...drafts.map.keys()]).toEqual(["c"]);
+    expect(await flush()).toEqual({ created: 0, saved: 2 });
+    expect(server.notes.get(A)).toMatchObject({ content: "Tapé", version: 3 });
+    expect(server.notes.get(B)).toMatchObject({ content: "Tapé", version: 1 });
+    expect(drafts.all()).toEqual({});
   });
 
-  test("leaves the drafts another sender is sending", async () => {
-    const drafts = memoryDrafts();
-    drafts.set(ID, { ...ROOT, content: "draft", version: 0 });
-    const requests: SaveRequest[] = [];
-    const sending = new Set([ID]);
-    await flushDrafts({
-      drafts,
-      newId: () => crypto.randomUUID(),
-      open: () => false,
-      save: async (request) => {
-        requests.push(request);
-        return { status: "saved", title: "", updatedAt: 1, version: 1 };
-      },
-      sending,
+  test("keeps beside it, as a copy, what the note has moved on from", async () => {
+    const { drafts, flush, server } = left(
+      { [A]: { ...IN_FOLDER, version: 4 } },
+      { [A]: { content: "Ailleurs", version: 5 } },
+    );
+    expect(await flush()).toEqual({ created: 1, saved: 0 });
+    expect(server.notes.get(A)?.content).toBe("Ailleurs");
+    expect(server.requests.at(-1)).toEqual({
+      ...IN_FOLDER,
+      content: conflictCopy("Tapé", new Date(2026, 11, 8, 10, 0)),
+      id: COPY,
+      version: 0,
     });
-    expect(requests).toHaveLength(0);
-    expect(drafts.map.has(ID)).toBe(true);
+    expect(server.notes.get(COPY)?.content).toMatch(
+      /^> Copie gardée le 08\/12\/2026 10:00 : .*\n\nTapé$/,
+    );
+    expect(drafts.all()).toEqual({});
   });
 
-  test("keeps the drafts it cannot send", async () => {
-    const server = fakeServer();
+  test("makes no copy of what the server has already", async () => {
+    const { drafts, flush, server } = left(
+      { [A]: { version: 1 } },
+      { [A]: { content: "Tapé", version: 2 } },
+    );
+    expect(await flush()).toEqual({ created: 0, saved: 1 });
+    expect([...server.notes.keys()]).toEqual([A]);
+    expect(drafts.all()).toEqual({});
+  });
+
+  test("makes a copy of what was typed in a note thrown away or gone", async () => {
+    for (const trashed of [true, false]) {
+      const { drafts, flush, server } = left(
+        { [A]: { version: 1 } },
+        trashed ? { [A]: { content: "Avant", version: 1 } } : {},
+      );
+      const note = server.notes.get(A);
+      if (note) {
+        note.trashed = true;
+      }
+      expect(await flush()).toEqual({ created: 1, saved: 0 });
+      expect(server.notes.get(COPY)?.content).toEndWith("\n\nTapé");
+      expect(drafts.all()).toEqual({});
+    }
+  });
+
+  test("keeps what cannot be sent, or whose copy is refused", async () => {
+    const offline = left({ [A]: {} });
+    offline.server.setOffline(true);
+    expect(await offline.flush()).toEqual({ created: 0, saved: 0 });
+    expect(offline.drafts.get(A)?.content).toBe("Tapé");
+
+    const refused = left({ [A]: {} });
+    const save = async (): Promise<SaveResult> => ({ status: "trashed" });
+    expect(await refused.flush({ save })).toEqual({ created: 0, saved: 0 });
+    expect(refused.drafts.get(A)?.content).toBe("Tapé");
+  });
+
+  test("leaves those an editor holds, or another sender; then gives its turn", async () => {
+    const { drafts, flush, server } = left({ [A]: {}, [B]: { version: 0 } });
+    const sending = new Set([A]);
+    const nothing = { created: 0, saved: 0 };
+    expect(await flush({ open: (id) => id === B, sending })).toEqual(nothing);
+    expect(server.requests).toHaveLength(0);
+    expect(Object.keys(drafts.all())).toEqual([A, B]);
+    // Sent or not, it lets the next one try.
     server.setOffline(true);
-    const drafts = memoryDrafts();
-    drafts.set("a", { ...ROOT, content: "x", version: 0 });
-    const result = await flushDrafts({
-      drafts,
-      newId: () => "never",
-      open: () => false,
-      save: server.save,
-    });
-    expect(result).toEqual({ created: 0, saved: 0 });
-    expect(drafts.map.has("a")).toBe(true);
+    sending.clear();
+    await flush({ sending });
+    expect(sending.size).toBe(0);
+    server.setOffline(false);
+    expect(await flush({ sending })).toEqual({ created: 1, saved: 1 });
+    expect(sending.size).toBe(0);
   });
 });
 
 describe("browserDrafts", () => {
+  const draft = { ...ROOT, content: "x", version: 1 };
+
   test("keeps drafts under one key, and removes it when empty", () => {
-    const values = new Map<string, string>();
-    const storage = {
-      getItem: (key: string) => values.get(key) ?? null,
-      removeItem: (key: string) => values.delete(key),
-      setItem: (key: string, value: string) => values.set(key, value),
-    } as unknown as Storage;
+    const { storage, values } = memoryStorage();
     const drafts = browserDrafts(() => storage);
-    drafts.set(ID, { ...ROOT, content: "x", version: 1 });
-    expect(drafts.get(ID)?.content).toBe("x");
-    expect(JSON.parse(values.get("drafts") ?? "{}")[ID].version).toBe(1);
+    drafts.set(ID, draft);
+    expect(drafts.get(ID)).toEqual(draft);
+    expect(JSON.parse(values.get("drafts") ?? "{}")).toEqual({ [ID]: draft });
     drafts.delete(ID);
     expect(values.has("drafts")).toBe(false);
   });
 
-  test("survives a damaged value", () => {
-    const storage = {
-      getItem: () => "{not json",
-      removeItem: () => {},
-      setItem: () => {},
-    } as unknown as Storage;
-    expect(browserDrafts(() => storage).all()).toEqual({});
+  test("survives a damaged value, and a full storage", () => {
+    const { storage, values } = memoryStorage(200);
+    const drafts = browserDrafts(() => storage);
+    values.set("drafts", "{not json");
+    expect(drafts.all()).toEqual({});
+    drafts.set(ID, draft);
+    drafts.set(ID, { ...draft, content: "trop long".repeat(50) });
+    // The last that had room.
+    expect(drafts.get(ID)).toEqual(draft);
   });
 
   test("leaves out damaged entries, which go at the next write", () => {
+    const { storage, values } = memoryStorage();
     const other = "2c1c7c4e-8f0a-4b6e-9d3a-1f2e3d4c5b6a";
-    const values = new Map([
-      [
-        "drafts",
-        JSON.stringify({
-          [ID]: { content: "kept", folderId: null, version: 2 },
-          "not-an-id": { content: "x", folderId: null, version: 1 },
-          [other]: { content: 42, folderId: null, version: 1 },
-        }),
-      ],
-    ]);
-    const storage = {
-      getItem: (key: string) => values.get(key) ?? null,
-      removeItem: (key: string) => values.delete(key),
-      setItem: (key: string, value: string) => values.set(key, value),
-    } as unknown as Storage;
+    const entries = {
+      [ID]: { content: "kept", folderId: null, version: 2 },
+      "not-an-id": { content: "x", folderId: null, version: 1 },
+      [other]: { content: 42, folderId: null, version: 1 },
+    };
+    values.set("drafts", JSON.stringify(entries));
     const drafts = browserDrafts(() => storage);
     expect(Object.keys(drafts.all())).toEqual([ID]);
     // Kept before notes could hold others: it has no parent.
@@ -427,12 +591,12 @@ describe("NoteSaver never sends what was not typed", () => {
     let text = "precious";
     const saver = new NoteSaver({
       content: "precious",
-      drafts: memoryDrafts(),
+      drafts: draftsIn(),
       id: ID,
       place: ROOT,
       read: () => text,
       save: server.save,
-      timers: manualTimers().timers,
+      timers: handClock().timers,
       version: 2,
     });
     server.seed(ID);
@@ -444,7 +608,7 @@ describe("NoteSaver never sends what was not typed", () => {
 });
 
 describe("NoteSaver after the trash", () => {
-  test("is saved again once restored, typed or not", async () => {
+  test("sends, once it is back, what was typed meanwhile", async () => {
     const server = fakeServer({ content: "x", version: 1 });
     const { clock, saver, type } = setup({ content: "x", server, version: 1 });
     const note = server.notes.get(ID);
@@ -463,6 +627,15 @@ describe("NoteSaver after the trash", () => {
     expect(saver.status).toBe("saved");
     expect(server.notes.get(ID)?.content).toBe("xy");
   });
+
+  test("sends nothing once it is back, when nothing was typed", async () => {
+    const server = fakeServer({ content: "x", version: 1 });
+    const { clock, saver } = setup({ content: "x", server, version: 1 });
+    saver.restored();
+    await clock.pass(10_000);
+    expect(saver.status).toBe("saved");
+    expect(server.requests).toHaveLength(0);
+  });
 });
 
 describe("NoteSaver once closed (logging out)", () => {
@@ -477,7 +650,7 @@ describe("NoteSaver once closed (logging out)", () => {
     await saver.flush();
     await clock.run();
     expect(server.requests).toHaveLength(0);
-    expect(drafts.map.size).toBe(0);
+    expect(drafts.all()).toEqual({});
   });
 
   test("does not try again a save that failed", async () => {
@@ -489,12 +662,12 @@ describe("NoteSaver once closed (logging out)", () => {
     const sent = server.requests.length;
     // logOut.ts empties the browser's storage once the savers are closed.
     saver.close();
-    drafts.map.clear();
+    drafts.delete(ID);
     server.setOffline(false);
     await clock.run();
     await saver.flush();
     expect(server.requests).toHaveLength(sent);
-    expect(drafts.map.size).toBe(0);
+    expect(drafts.all()).toEqual({});
   });
 });
 
@@ -530,11 +703,11 @@ describe("NoteSaver while a save waits (offline, the save waits for the network)
     type("a long text typed offline");
     await clock.run();
     // The page may close now: nothing typed is lost.
-    expect(drafts.map.get(ID)?.content).toBe("a long text typed offline");
+    expect(drafts.get(ID)?.content).toBe("a long text typed offline");
     server.answer();
     await settle();
     // Saved from version 1 now, and the draft follows it.
-    expect(drafts.map.get(ID)?.version).toBe(1);
+    expect(drafts.get(ID)?.version).toBe(1);
     await settle();
     expect(server.requests.at(-1)).toMatchObject({
       content: "a long text typed offline",
@@ -595,12 +768,12 @@ describe("NoteSaver, when the text reads otherwise without being typed", () => {
     let text = "Voir [Courses](/notes/x)";
     const saver = new NoteSaver({
       content: text,
-      drafts: memoryDrafts(),
+      drafts: draftsIn(),
       id: ID,
       place: ROOT,
       read: () => text,
       save: fakeServer().save,
-      timers: manualTimers().timers,
+      timers: handClock().timers,
       version: 2,
     });
     text = "Voir [Marché](/notes/x)";
@@ -716,13 +889,7 @@ describe("a draft left by an earlier visit", () => {
 
   test("may be longer than a note, and then is not sent", async () => {
     const long = { ...ROOT, content: "x".repeat(600_000), version: 1 };
-    const data = new Map<string, string>();
-    const storage = {
-      getItem: (key: string) => data.get(key) ?? null,
-      removeItem: (key: string) => data.delete(key),
-      setItem: (key: string, value: string) => data.set(key, value),
-    } as unknown as Storage;
-    const drafts = browserDrafts(() => storage);
+    const drafts = draftsIn();
     drafts.set(ID, long);
     expect(drafts.get(ID)).toEqual(long);
     const { save, requests } = fakeServer();
@@ -750,7 +917,22 @@ describe("a save whose answer is lost (a phone put away in the middle)", () => {
     expect(events).toEqual(["saved"]);
     expect(saver.status).toBe("saved");
     expect(server.notes.get(ID)?.content).toBe("un deux trois");
-    expect(drafts.map.size).toBe(0);
+    expect(drafts.all()).toEqual({});
+  });
+
+  test("is known as done when nothing was typed since", async () => {
+    const { clock, drafts, events, saver, server, type } = setup();
+    server.setUnheard(true);
+    type("un");
+    await clock.run();
+    expect(saver.status).toBe("retrying");
+    server.setUnheard(false);
+    await clock.run();
+    expect(saver.status).toBe("saved");
+    expect(saver.version).toBe(1);
+    expect(events).not.toContain("conflict");
+    expect(server.notes.get(ID)).toMatchObject({ content: "un", version: 1 });
+    expect(drafts.all()).toEqual({});
   });
 
   test("is known as its own when the note is read again first", async () => {
@@ -830,7 +1012,7 @@ describe("a save whose answer is lost (a phone put away in the middle)", () => {
     expect(draft && fateOf(draft, other, "ailleurs")).toBe("copy");
 
     // Or, if the note is not opened, sent back without a copy.
-    const left = memoryDrafts();
+    const left = draftsIn();
     if (draft) {
       left.set(ID, draft);
     }
@@ -854,5 +1036,12 @@ describe("a save whose answer is lost (a phone put away in the middle)", () => {
     const marks = new Set([...texts, "", "a", "b", "ab", "ba"].map(markOf));
     expect(marks.size).toBe(3005);
     expect(markOf("été 🍞")).toBe(markOf("été 🍞"));
+    // One letter changed, wherever it is in a long one.
+    const long = "Une phrase de tous les jours. ".repeat(170);
+    const changed = Array.from(
+      { length: long.length },
+      (_, at) => `${long.slice(0, at)}#${long.slice(at + 1)}`,
+    );
+    expect(new Set([long, ...changed].map(markOf)).size).toBe(long.length + 1);
   });
 });

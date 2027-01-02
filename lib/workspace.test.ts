@@ -62,6 +62,10 @@ describe("tree helpers", () => {
     );
     expect(subtree(tree.folders, "ideas")).toEqual(new Set(["ideas"]));
     expect(subtree(tree.notes, "n3")).toEqual(new Set(["n3", "n5", "n6"]));
+    // Whatever their order: the one inside may come before the one it is in.
+    expect(subtree(tree.notes.toReversed(), "n3")).toEqual(
+      new Set(["n3", "n5", "n6"]),
+    );
   });
 
   test("folderPath goes from the root down", () => {
@@ -98,12 +102,22 @@ describe("tree helpers", () => {
     expect(pathTo({ ...tree, notes }, inNote("a"))).toHaveLength(2);
   });
 
-  test("contents sorts folders by name (French) and notes by date", () => {
-    const map = contents(tree);
-    expect(map.get(null)?.folders.map((f) => f.name)).toEqual([
-      "Idées",
-      "Travail",
+  test("contents sorts folders by name, as in French", () => {
+    const names = ["zèbre", "Écoles", "Note 10", "abri", "Eau", "Note 2"];
+    const folders = names.map((name) => folder(name, null));
+    const sorted = contents({ ...tree, folders }).get(null)?.folders;
+    expect(sorted?.map(({ name }) => name)).toEqual([
+      "abri",
+      "Eau",
+      "Écoles",
+      "Note 2",
+      "Note 10",
+      "zèbre",
     ]);
+  });
+
+  test("contents gives each place its folders, and its notes by date", () => {
+    const map = contents(tree);
     expect(ids(map.get(null)?.notes)).toEqual(["n1"]);
     expect(map.get("client")?.folders.map((f) => f.id)).toEqual(["deep"]);
     expect(ids(map.get("client")?.notes)).toEqual(["n3"]);
