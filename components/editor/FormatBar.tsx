@@ -2,11 +2,12 @@
 
 import { toggleMark } from "prosemirror-commands";
 import type { EditorView } from "prosemirror-view";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { Icon } from "@/components/Icon";
-import { visibleArea } from "@/components/place";
+import { usePlaced } from "@/components/place";
 import type { Formatting } from "@/lib/doc/reading";
 import { schema } from "@/lib/markdown/schema";
+import { BAR } from "./caret";
 import styles from "./Editor.module.scss";
 
 /** Its buttons: the mark, its name, its key on a Mac. */
@@ -32,8 +33,8 @@ const BUTTONS: {
 /**
  * Over the text selected: bold, italic, struck, highlighted, code, link,
  * each lit while the whole selection has it. Under the selection on a touch
- * screen, where the phone shows its own menu above, unless the keyboard is
- * there. The text keeps the focus.
+ * screen, where the phone shows its own menu above, unless the keyboard
+ * leaves no room there. The text keeps the focus.
  */
 export function FormatBar({
   formatting,
@@ -47,37 +48,32 @@ export function FormatBar({
   const box = useRef<HTMLDivElement>(null);
   const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 
-  // Placed inside the editor, centered over the selection's first line.
-  useLayoutEffect(() => {
-    const view = getView();
-    const element = box.current;
-    const host = element?.offsetParent;
-    if (!(view && element && host)) {
-      return;
-    }
-    const start = view.coordsAtPos(formatting.from);
-    const end = view.coordsAtPos(formatting.to);
-    const frame = host.getBoundingClientRect();
-    const middle =
-      Math.abs(start.top - end.top) < 4
-        ? (start.left + end.left) / 2
-        : start.left + element.offsetWidth / 2;
-    const seen = visibleArea();
-    const fits = end.bottom + 8 + element.offsetHeight < seen.bottom;
-    const below =
-      (matchMedia("(pointer: coarse)").matches && fits) ||
-      start.top - element.offsetHeight - 8 < seen.top + 56;
-    element.style.left = `${Math.max(
-      0,
-      Math.min(
-        middle - frame.left - element.offsetWidth / 2,
-        frame.width - element.offsetWidth,
-      ),
-    )}px`;
-    element.style.top = below
-      ? `${end.bottom - frame.top + 8}px`
-      : `${start.top - frame.top - element.offsetHeight - 8}px`;
-  });
+  // Centered on the selection when it holds on a line, else from its start,
+  // and clear of the bar of the page: inside the editor.
+  const finger = matchMedia("(pointer: coarse)").matches;
+  usePlaced(
+    box,
+    () => {
+      const view = getView();
+      const width = box.current?.offsetWidth ?? 0;
+      if (!view) {
+        return null;
+      }
+      const start = view.coordsAtPos(formatting.from);
+      const end = view.coordsAtPos(formatting.to, -1);
+      const left =
+        Math.abs(start.top - end.top) < 4
+          ? (start.left + end.left - width) / 2
+          : start.left;
+      return {
+        bottom: Math.max(start.bottom, end.bottom),
+        left,
+        right: Math.max(start.right, end.right),
+        top: start.top,
+      };
+    },
+    { above: !finger, under: finger ? 0 : BAR },
+  );
 
   return (
     <div

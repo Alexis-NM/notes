@@ -1,11 +1,14 @@
 @use "styles" as *;
 
-// Over the page, in its upper part, as a command palette sits.
+// Over the page, in its upper part, as a command palette sits; whole in
+// what a phone's keyboard leaves of it (components/place.ts).
 .palette {
+  --seen: var(--seen-height, 100dvh);
+  --above: max(0.1 * var(--seen), env(safe-area-inset-top) + 0.75rem);
   width: min(36rem, calc(100vw - 1.5rem));
   max-width: none;
-  max-height: min(32rem, calc(100dvh - 6rem));
-  margin: max(10vh, calc(env(safe-area-inset-top) + 0.75rem)) auto auto;
+  max-height: min(32rem, calc(var(--seen) - var(--above) - 0.75rem));
+  margin: calc(var(--seen-top, 0px) + var(--above)) auto auto;
   padding: 0;
   overflow: hidden;
   background: none;
@@ -51,6 +54,10 @@
 
   &::-webkit-search-cancel-button {
     display: none;
+  }
+
+  @include landscape-phone {
+    min-height: 2.75rem;
   }
 }
 
@@ -114,7 +121,13 @@
 }
 
 .status {
+  flex: none;
   padding-block: $space-2;
   border-top: 1px solid var(--rule);
   font-size: $text-xs;
+
+  // What little shows goes to the list.
+  @include landscape-phone {
+    display: none;
+  }
 }

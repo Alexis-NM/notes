@@ -33,6 +33,30 @@
   }
 }
 
+// A control that stays smaller, words of a heading say: around it too, a
+// finger presses it.
+@mixin coarse-reach($above: 0.75rem, $beside: 0.5rem) {
+  position: relative;
+
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      inset: (-$above) (-$beside);
+    }
+  }
+}
+
+// A field on a touch screen: under 16px, Safari zooms the page in on it, and
+// leaves it so.
+@mixin coarse-field {
+  @include coarse;
+
+  @media (pointer: coarse) {
+    font-size: tokens.$text-base;
+  }
+}
+
 // Of the screen, not of the note: left out of a PDF.
 @mixin screen-only {
   @media print {

@@ -21,6 +21,8 @@
   border: 0;
   cursor: pointer;
 
+  @include coarse-reach;
+
   > span {
     @include from(lg) {
       font-size: 1.1875rem;
@@ -95,6 +97,8 @@
     font: inherit;
     letter-spacing: inherit;
     cursor: pointer;
+
+    @include coarse-reach;
   }
 
   // The notes: their heading is run over with the highlighter, cut a little
@@ -405,6 +409,8 @@
   border: 1px solid var(--accent);
   border-radius: $radius;
   font-size: $text-sm;
+
+  @include coarse-field;
 }
 
 // An empty folder, unfolded: squares, something will be put there.

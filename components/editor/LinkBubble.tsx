@@ -2,15 +2,9 @@
 
 import type { Mark, Node } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
-import {
-  type FormEvent,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
+import { usePlaced } from "@/components/place";
 import { isSafeHref, schema } from "@/lib/markdown/schema";
 import { noteIdOf, notePath, UNTITLED } from "@/lib/notes";
 import styles from "./Editor.module.scss";
@@ -137,23 +131,21 @@ export function LinkBubble({
     [notes, draft],
   );
 
-  // Under the start of the link (or of the selection), inside the editor.
-  useLayoutEffect(() => {
+  // Under the link (or the selection), from its start, inside the editor.
+  usePlaced(box, () => {
     const view = getView();
-    const element = box.current;
-    const host = element?.offsetParent;
-    if (!(view && element && host)) {
-      return;
+    if (!view) {
+      return null;
     }
-    const at = link?.from ?? view.state.selection.from;
-    const coords = view.coordsAtPos(at);
-    const frame = host.getBoundingClientRect();
-    const left = Math.max(
-      0,
-      Math.min(coords.left - frame.left, frame.width - element.offsetWidth),
-    );
-    element.style.left = `${left}px`;
-    element.style.top = `${coords.bottom - frame.top + 6}px`;
+    const { from, to } = link ?? view.state.selection;
+    const start = view.coordsAtPos(from);
+    const end = view.coordsAtPos(to, -1);
+    return {
+      bottom: Math.max(start.bottom, end.bottom),
+      left: start.left,
+      right: Math.max(start.right, end.right),
+      top: start.top,
+    };
   });
 
   const dispatchLink = (href: string, title: string | null = null) => {
@@ -209,7 +201,7 @@ export function LinkBubble({
 
   if (editing) {
     return (
-      <div className={styles.bubble} ref={box}>
+      <div className={`${styles.bubble} ${styles.changing}`} ref={box}>
         <form className={styles.linkForm} onSubmit={submit}>
           <input
             {...(choices.length > 0 && {

@@ -3,7 +3,7 @@
 .preview {
   @include paper;
   position: absolute;
-  z-index: 7;
+  z-index: 12;
   width: max-content;
   max-width: min(23rem, 100%);
   padding: $space-3 $space-4;

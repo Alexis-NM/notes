@@ -3,6 +3,7 @@ import { JetBrains_Mono, Source_Serif_4 } from "next/font/google";
 import { archivo, impactLabel } from "@/app/fonts/fonts";
 import { KeyboardFocus } from "@/components/KeyboardFocus";
 import { PageSettings } from "@/components/PageSettings";
+import { PhoneKeyboard } from "@/components/PhoneKeyboard";
 import { ServiceWorker } from "@/components/ServiceWorker";
 import { SETTINGS_SCRIPT, THEME_COLORS } from "@/lib/settings";
 import "@/styles/globals.scss";
@@ -70,6 +71,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         {children}
         <KeyboardFocus />
+        <PhoneKeyboard />
         <PageSettings />
         <ServiceWorker />
       </body>

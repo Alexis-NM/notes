@@ -5,7 +5,6 @@ import {
   type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
-  type ToggleEvent,
   useEffect,
   useId,
   useLayoutEffect,
@@ -14,9 +13,15 @@ import {
 } from "react";
 import { Icon, type IconName } from "./Icon";
 import styles from "./Menu.module.scss";
-import { keepInside, MARGIN, pageWidth } from "./place";
+import { usePlaced } from "./place";
 
 const ITEMS = '[role^="menuitem"]:not([disabled])';
+
+/** On a phone, a text that has the focus has the keyboard up with it. */
+const writing = () =>
+  matchMedia("(pointer: coarse)").matches &&
+  document.activeElement instanceof HTMLElement &&
+  document.activeElement.isContentEditable;
 
 /**
  * A button opening a menu in the top layer (the Popover API): a click
@@ -46,8 +51,6 @@ export function Menu({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  // Where a menu aligned on the start of its button wants its left edge.
-  const start = useRef<number | null>(null);
 
   // Closed when its page is hidden (<Activity>): a menu found open on
   // coming back to a page is no help (Next.js, preserving-ui-state guide).
@@ -56,52 +59,25 @@ export function Menu({
     return () => popover?.hidePopover();
   }, []);
 
-  // Once its items are there, before they show: inside the window.
-  useLayoutEffect(() => {
-    if (open && menu.current) {
-      keepInside(menu.current, start.current);
-    }
-  }, [open]);
+  // Once its items are there, before it shows (Menu.module.scss): empty, its
+  // size is not known.
+  usePlaced(
+    menu,
+    open ? () => trigger.current?.getBoundingClientRect() ?? null : null,
+    { end: align === "end" },
+  );
 
-  // Then the first one takes the focus.
+  // Then the focus: on its first item from the keyboard, else on the menu,
+  // where the arrows find it. Not while writing on a phone, whose keyboard
+  // would fold, and the page move with it.
   useEffect(() => {
-    if (open) {
-      menu.current?.querySelector<HTMLElement>(ITEMS)?.focus();
+    if (open && !writing()) {
+      const first =
+        document.documentElement.dataset.keyboard !== undefined &&
+        menu.current?.querySelector<HTMLElement>(ITEMS);
+      (first || menu.current)?.focus({ preventScroll: true });
     }
   }, [open]);
-
-  // Placed before it shows: under the button, or above it when the button
-  // sits in the lower part of the window (the sidebar's foot); its right
-  // edge on the button's for "end"; for "start", against the left of the
-  // window until its width is known (keepInside); never taller than the
-  // room it has.
-  const place = (event: ToggleEvent<HTMLDivElement>) => {
-    const button = trigger.current;
-    const popover = menu.current;
-    if (event.newState !== "open" || !(button && popover)) {
-      return;
-    }
-    const anchor = button.getBoundingClientRect();
-    const style = popover.style;
-    if (anchor.bottom > window.innerHeight * 0.6) {
-      style.top = "auto";
-      style.bottom = `${window.innerHeight - anchor.top + 4}px`;
-      style.maxHeight = `${anchor.top - 12}px`;
-    } else {
-      style.bottom = "auto";
-      style.top = `${anchor.bottom + 4}px`;
-      style.maxHeight = `${window.innerHeight - anchor.bottom - 12}px`;
-    }
-    if (align === "end") {
-      start.current = null;
-      style.left = "auto";
-      style.right = `${Math.max(MARGIN, pageWidth() - anchor.right)}px`;
-    } else {
-      start.current = anchor.left;
-      style.right = "auto";
-      style.left = `${MARGIN}px`;
-    }
-  };
 
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
     const items = [
@@ -117,7 +93,8 @@ export function Menu({
         go(at + 1);
         break;
       case "ArrowUp":
-        go(at - 1);
+        // From the menu itself, the last one.
+        go(Math.max(at, 0) - 1);
         break;
       case "Home":
         go(0);
@@ -150,8 +127,10 @@ export function Menu({
         aria-label={label}
         className={styles.menu}
         id={id}
-        onBeforeToggle={place}
         onKeyDown={navigate}
+        // Pressing an item leaves the focus, and the keyboard of a phone,
+        // where they are.
+        onMouseDown={(event) => event.preventDefault()}
         onToggle={(event) => {
           setOpen(event.newState === "open");
           onToggle?.(event.newState === "open");
@@ -159,6 +138,7 @@ export function Menu({
         popover="auto"
         ref={menu}
         role="menu"
+        tabIndex={-1}
       >
         {open && children}
       </div>

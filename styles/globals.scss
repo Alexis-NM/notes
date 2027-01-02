@@ -100,13 +100,10 @@
     --note-measure: 40em;
   }
 
+  // Not under 16px: Safari would zoom the page in on the text as one writes.
   &[data-size="s"] {
-    --note-size: 0.9375rem;
+    --note-size: 1rem;
     --square: 13px;
-
-    @include from(md) {
-      --note-size: 1rem;
-    }
   }
 
   &[data-size="l"] {
@@ -165,6 +162,14 @@ body {
   -webkit-font-smoothing: antialiased;
   // No double-tap zoom while writing.
   touch-action: manipulation;
+}
+
+// Under a finger, the page stays where it is while the drawer of the notes,
+// or a dialog, is over it.
+@media (pointer: coarse) {
+  :root:has(aside[data-open], dialog[open]) {
+    overflow: hidden;
+  }
 }
 
 img,

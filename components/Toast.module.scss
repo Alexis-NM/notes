@@ -2,7 +2,11 @@
 
 .region {
   position: fixed;
-  inset: auto 0 calc(env(safe-area-inset-bottom) + #{$space-4});
+  // Over a phone's keyboard (components/place.ts).
+  inset: auto 0
+    calc(
+      max(env(safe-area-inset-bottom), var(--hidden-below, 0px)) + #{$space-4}
+    );
   z-index: 20;
   display: flex;
   justify-content: center;

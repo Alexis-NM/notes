@@ -210,13 +210,26 @@ export function Workspace({
       } else if (mod && event.code === "Backslash") {
         event.preventDefault();
         toggleSidebar();
-      } else if (event.key === "Escape") {
+      } else if (
+        event.key === "Escape" &&
+        // A menu open in it takes the key for itself.
+        !document.querySelector(":popover-open")
+      ) {
         setDrawer(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [newNote, toggleSidebar]);
+
+  // A tablet turned on its side with the drawer open: there is room for the
+  // sidebar beside the page, which must answer again.
+  useEffect(() => {
+    const wide = matchMedia(WIDE);
+    const onTurn = () => setDrawer(false);
+    wide.addEventListener("change", onTurn);
+    return () => wide.removeEventListener("change", onTurn);
+  }, []);
 
   // From the keyboard, the drawer takes the focus as it opens, and gives it
   // back as it closes.

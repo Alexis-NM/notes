@@ -9,9 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { visibleArea } from "@/components/place";
+import { usePlaced } from "@/components/place";
 import { parseMarkdown } from "@/lib/markdown/parser";
 import { noteIdOf } from "@/lib/notes";
+import type { Box } from "@/lib/place";
 import prose from "./Editor.module.scss";
 import styles from "./LinkPreview.module.scss";
 import { linkedNote } from "./links";
@@ -24,13 +25,11 @@ const DELAY = 300;
 const GRACE = 200;
 
 interface Hovered {
-  /** From the corner of the editor: the line the link is on. */
-  bottom: number;
   href: string;
-  left: number;
+  /** From the corner of the editor: the line the link is on. */
+  line: Box;
   /** The note it leads to, if it is one of ours. */
   note: string | null;
-  top: number;
 }
 
 /**
@@ -50,6 +49,7 @@ export function LinkPreview({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<Hovered | null>(null);
+  const start = useStart(hovered?.note ?? null, notes);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -103,11 +103,14 @@ export function LinkPreview({
           const frame = host.getBoundingClientRect();
           const href = link.getAttribute("href") ?? "";
           setHovered({
-            bottom: line.bottom - frame.top,
             href,
-            left: line.left - frame.left,
+            line: {
+              bottom: line.bottom - frame.top,
+              left: line.left - frame.left,
+              right: line.right - frame.left,
+              top: line.top - frame.top,
+            },
             note: notes ? (linkedNote(link) ?? noteIdOf(href)) : null,
-            top: line.top - frame.top,
           });
         }
       }, DELAY);
@@ -123,29 +126,25 @@ export function LinkPreview({
     };
   }, [getView, notes]);
 
-  // Under the line, or above it when the room is short; again once the
-  // note has come, taller than its wait.
-  useLayoutEffect(() => {
-    const element = box.current;
-    const host = element?.offsetParent;
-    if (!(element && host && hovered)) {
-      return;
-    }
-    const place = () => {
-      const { top } = host.getBoundingClientRect();
-      const { bottom } = visibleArea();
-      const height = element.offsetHeight;
-      const above =
-        top + hovered.bottom + 8 + height > bottom &&
-        top + hovered.top - 8 - height > 0;
-      element.style.top = `${above ? hovered.top - 8 - height : hovered.bottom + 8}px`;
-      element.style.left = `${Math.max(0, Math.min(hovered.left, host.clientWidth - element.offsetWidth))}px`;
-    };
-    place();
-    const watch = new ResizeObserver(place);
-    watch.observe(element);
-    return () => watch.disconnect();
-  }, [hovered]);
+  // Beside the line, wherever the editor has scrolled to since; again once
+  // the note has come, taller than its wait.
+  const line = hovered?.line;
+  usePlaced(
+    box,
+    line
+      ? () => {
+          const from = box.current?.offsetParent?.getBoundingClientRect();
+          return from
+            ? {
+                bottom: from.top + line.bottom,
+                left: from.left + line.left,
+                right: from.left + line.right,
+                top: from.top + line.top,
+              }
+            : null;
+        }
+      : null,
+  );
 
   if (!hovered || quiet) {
     return null;
@@ -153,7 +152,7 @@ export function LinkPreview({
   return (
     <div className={styles.preview} ref={box} role="tooltip">
       {hovered.note && notes ? (
-        <NotePreview id={hovered.note} key={hovered.note} notes={notes} />
+        <NotePreview id={hovered.note} notes={notes} start={start} />
       ) : (
         <AddressPreview href={hovered.href} />
       )}
@@ -192,21 +191,39 @@ function AddressPreview({ href }: { href: string }) {
   );
 }
 
-/** The start of a note, small, as it reads. */
-function NotePreview({ id, notes }: { id: string; notes: NoteBook }) {
-  const [start, setStart] = useState<string | null | undefined>(undefined);
+/** The start of a note: undefined until it is there, null if it cannot be. */
+function useStart(id: string | null, notes?: NoteBook) {
+  const [read, setRead] = useState<{
+    id: string;
+    start: string | null;
+  } | null>(null);
   useEffect(() => {
+    if (!(id && notes)) {
+      return;
+    }
     let current = true;
-    notes.preview(id).then((markdown) => {
+    notes.preview(id).then((start) => {
       if (current) {
-        setStart(markdown);
+        setRead({ id, start });
       }
     });
     return () => {
       current = false;
     };
   }, [id, notes]);
+  return read?.id === id ? read.start : undefined;
+}
 
+/** The start of a note, small, as it reads. */
+function NotePreview({
+  id,
+  notes,
+  start,
+}: {
+  id: string;
+  notes: NoteBook;
+  start: string | null | undefined;
+}) {
   const path = notes.pathOf(id);
   let content: ReactNode = null;
   if (notes.titleOf(id) === null) {

@@ -8,8 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { type Anchor, placeAt } from "@/components/place";
+import { usePlaced } from "@/components/place";
 import { type Emoji, searchEmoji } from "@/lib/emoji";
+import type { Box } from "@/lib/place";
 import styles from "./Editor.module.scss";
 import { useEmojiEntries } from "./emojiEntries";
 
@@ -74,12 +75,13 @@ const FOUND = 48;
  * one. A click outside or Escape closes it.
  */
 export function IconPicker({
-  anchor,
+  anchorOf,
   current,
   onClose,
   onPick,
 }: {
-  anchor: Anchor;
+  /** What it opens from, wherever it has gone since. */
+  anchorOf: () => Box | null;
   /** The note's icon now, if any. */
   current: string | null;
   onClose: () => void;
@@ -103,22 +105,20 @@ export function IconPicker({
     }));
   }, [query, entries]);
 
-  // In the top layer as it appears, under what opened it; on a computer,
-  // ready for a name. On a touch screen, the grid first, no keyboard over
-  // it.
+  // In the top layer as it appears, beside what opened it.
   useLayoutEffect(() => {
-    const popover = box.current;
-    if (!popover) {
-      return;
+    if (!box.current?.matches(":popover-open")) {
+      box.current?.showPopover();
     }
-    if (!popover.matches(":popover-open")) {
-      popover.showPopover();
-    }
-    placeAt(popover, anchor);
+  }, []);
+  usePlaced(box, anchorOf);
+  // On a computer, ready for a name. On a touch screen, the grid first, no
+  // keyboard over it.
+  useLayoutEffect(() => {
     if (matchMedia("(pointer: fine)").matches) {
-      popover.querySelector("input")?.focus();
+      box.current?.querySelector("input")?.focus();
     }
-  }, [anchor]);
+  }, []);
 
   // The arrows move from emoji to emoji, a row being as many as fit.
   const move = (event: KeyboardEvent<HTMLDivElement>) => {

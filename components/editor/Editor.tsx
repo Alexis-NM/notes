@@ -1,6 +1,6 @@
 "use client";
 
-import { undo as undoCommand } from "prosemirror-history";
+import { closeHistory, undo as undoCommand } from "prosemirror-history";
 import { EditorState, Selection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import {
@@ -15,7 +15,6 @@ import {
   useState,
 } from "react";
 import { Icon } from "@/components/Icon";
-import type { Anchor } from "@/components/place";
 import {
   type Formatting,
   formattingOf,
@@ -26,8 +25,9 @@ import {
 } from "@/lib/doc/reading";
 import { schema } from "@/lib/markdown/schema";
 import { serializeMarkdown } from "@/lib/markdown/serializer";
+import type { Box } from "@/lib/place";
 import { BlockHandle } from "./BlockHandle";
-import { cursorMargins, followKeyboard } from "./caret";
+import { cursorMargins, keepInSight } from "./caret";
 import styles from "./Editor.module.scss";
 import { EmojiPicker } from "./EmojiPicker";
 import { FormatBar } from "./FormatBar";
@@ -116,17 +116,17 @@ export function Editor({
   const [formatting, setFormatting] = useState<Formatting | null>(null);
   const [pressing, setPressing] = useState(false);
   // The note's first line as a place for an icon, and the sheet choosing
-  // it: where it opens, and whether the text had the focus then.
+  // it: what it opens from, and whether the text had the focus then.
   const [title, setTitle] = useState<TitleIcon | null>(null);
   const [choosing, setChoosing] = useState<{
-    anchor: Anchor;
+    anchorOf: () => Box | null;
     refocus: boolean;
   } | null>(null);
 
-  const chooseIcon = useCallback((anchor: Anchor) => {
+  const chooseIcon = useCallback((anchorOf: () => Box | null) => {
     const current = view.current;
     if (current?.editable) {
-      setChoosing({ anchor, refocus: current.hasFocus() });
+      setChoosing({ anchorOf, refocus: current.hasFocus() });
     }
   }, []);
 
@@ -242,8 +242,13 @@ export function Editor({
             if (!(icon && current.editable)) {
               return false;
             }
-            const box = icon.getBoundingClientRect();
-            chooseIcon({ bottom: box.bottom, left: box.left, top: box.top });
+            // Drawn again at each change of its line: looked up each time.
+            chooseIcon(
+              () =>
+                current.dom
+                  .querySelector(".note-icon")
+                  ?.getBoundingClientRect() ?? null,
+            );
             return true;
           },
         },
@@ -306,7 +311,7 @@ export function Editor({
     return () => window.removeEventListener("mouseup", release);
   }, []);
 
-  useEffect(() => followKeyboard(getView), [getView]);
+  useEffect(() => keepInSight(getView), [getView]);
 
   useEffect(() => {
     view.current?.setProps({ editable: () => editable });
@@ -318,13 +323,11 @@ export function Editor({
       clear() {
         const current = view.current;
         if (current) {
-          const { state } = current;
+          const { doc, tr } = current.state;
+          const empty = schema.nodes.paragraph.create();
+          // Undone by itself, not with what was typed just before.
           current.dispatch(
-            state.tr.replaceWith(
-              0,
-              state.doc.content.size,
-              schema.nodes.paragraph.create(),
-            ),
+            closeHistory(tr.replaceWith(0, doc.content.size, empty)),
           );
           current.focus();
         }
@@ -373,8 +376,8 @@ export function Editor({
           aria-haspopup="dialog"
           className={styles.addIcon}
           onClick={(event) => {
-            const box = event.currentTarget.getBoundingClientRect();
-            chooseIcon({ bottom: box.bottom, left: box.left, top: box.top });
+            const button = event.currentTarget;
+            chooseIcon(() => button.getBoundingClientRect());
           }}
           // The text keeps the focus, and gets it back once chosen.
           onMouseDown={(event) => event.preventDefault()}
@@ -469,7 +472,7 @@ export function Editor({
       )}
       {choosing && (
         <IconPicker
-          anchor={choosing.anchor}
+          anchorOf={choosing.anchorOf}
           current={title?.icon ?? null}
           onClose={closeIcons}
           onPick={putIcon}

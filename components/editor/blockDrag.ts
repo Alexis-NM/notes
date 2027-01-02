@@ -5,6 +5,7 @@ import { visibleArea } from "@/components/place";
 import { type Drop, moveUnit, type Unit } from "@/lib/doc/units";
 import { isList, schema } from "@/lib/markdown/schema";
 import styles from "./BlockHandle.module.scss";
+import { columnOf } from "./caret";
 import { hold } from "./decorations";
 import prose from "./Editor.module.scss";
 
@@ -49,7 +50,7 @@ interface Side extends Box {
  * corner of the editor: the page only scrolls meanwhile.
  */
 function placesFor(view: EditorView, unit: Unit) {
-  const { left: x, top: y } = view.dom.getBoundingClientRect();
+  const { left: x, top: y } = columnOf(view).getBoundingClientRect();
   const boxOf = (pos: number): Box | null => {
     const dom = view.nodeDOM(pos);
     if (!(dom instanceof HTMLElement)) {
@@ -149,7 +150,12 @@ function placesFor(view: EditorView, unit: Unit) {
       gap(start + node.content.size, { column, left, right, y: above + 4 });
     }
   };
-  blocks(view.state.doc, 0, { left: 0, right: view.dom.clientWidth }, null);
+  blocks(
+    view.state.doc,
+    0,
+    { left: 0, right: columnOf(view).clientWidth },
+    null,
+  );
   return { gaps, sides };
 }
 
@@ -276,7 +282,7 @@ export function startBlockDrag(
     const { places, sheet, stroke } = drag;
     // Under the pointer: what it points at stays in sight.
     sheet.style.translate = `${pointer.x + 12}px ${pointer.y + 14}px`;
-    const text = view.dom.getBoundingClientRect();
+    const text = columnOf(view).getBoundingClientRect();
     const frameBox = host.getBoundingClientRect();
     const found = aim(places, pointer.x - text.left, pointer.y - text.top);
     // Where it can really go: a title does not go inside an item, say.

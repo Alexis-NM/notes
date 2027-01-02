@@ -1,5 +1,6 @@
 "use client";
 
+import { closeHistory } from "prosemirror-history";
 import type { EditorState, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ import {
 import { schema } from "@/lib/markdown/schema";
 import styles from "./BlockHandle.module.scss";
 import { startBlockDrag } from "./blockDrag";
+import { columnOf } from "./caret";
 import type { Updates } from "./updates";
 
 const { nodes } = schema;
@@ -63,7 +65,7 @@ function placeOf(view: EditorView, host: Element, unit: Unit): Held | null {
 
 /** The unit on the line under the mouse, its left margin included. */
 function unitUnder(view: EditorView, x: number, y: number): Unit | null {
-  const box = view.dom.getBoundingClientRect();
+  const box = columnOf(view).getBoundingClientRect();
   const last = view.dom.lastElementChild?.getBoundingClientRect().bottom ?? 0;
   if (x < box.left - REACH || x > box.right || y < box.top || y > last + 4) {
     return null;
@@ -186,7 +188,8 @@ export function BlockHandle({
       unit.to <= there && view?.state.doc.nodeAt(unit.from) === unit.node;
     const tr = view && same ? change(view.state) : null;
     if (view && tr) {
-      view.dispatch(tr);
+      // Undone by itself, not with what was typed just before.
+      view.dispatch(closeHistory(tr));
     }
     view?.focus();
     setHeld(null);

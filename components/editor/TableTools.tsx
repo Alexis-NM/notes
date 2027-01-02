@@ -1,5 +1,6 @@
 "use client";
 
+import { closeHistory } from "prosemirror-history";
 import type { Node } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -232,7 +233,10 @@ export function TableTools({
     document
       .querySelector<HTMLElement>("[popover]:popover-open")
       ?.hidePopover();
-    view.dispatch(changeTable(view.state, pos, next, { ...cell, ...to }));
+    // Undone by itself, not with what was typed just before.
+    view.dispatch(
+      closeHistory(changeTable(view.state, pos, next, { ...cell, ...to })),
+    );
     view.focus();
     if (next === null) {
       onRemoved?.();

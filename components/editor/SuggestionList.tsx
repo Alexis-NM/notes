@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { visibleArea } from "@/components/place";
+import { usePlaced } from "@/components/place";
 import styles from "./Editor.module.scss";
 import { closeSuggestion, type Suggestion } from "./suggestions";
 
@@ -20,7 +20,7 @@ export type SuggestionKeys = RefObject<
 
 /**
  * A list answering what is typed after a colon, a slash or "[[": under it,
- * or above its line when the room below is short (a phone's keyboard). The
+ * or wherever there is room for it (a phone's keyboard leaves little). The
  * arrows choose, Enter or Tab takes, Escape closes the list until the next
  * sign; a click or a tap takes too. The focus stays in the text.
  */
@@ -104,26 +104,35 @@ export function SuggestionList<T>({
     };
   }, [getView, id, index, some]);
 
-  // Placed inside the editor, which the list belongs to.
-  useLayoutEffect(() => {
+  // Beside what is typed, inside the editor, which the list belongs to.
+  usePlaced(box, () => {
     const view = getView();
-    const element = box.current;
-    const host = element?.offsetParent;
-    if (!(view && element && host)) {
-      return;
+    if (!view) {
+      return null;
     }
-    const coords = view.coordsAtPos(query.from);
-    const frame = host.getBoundingClientRect();
-    const { bottom } = visibleArea();
-    const above = coords.bottom + 6 + element.offsetHeight > bottom;
-    element.style.left = `${Math.max(
-      0,
-      Math.min(coords.left - frame.left, frame.width - element.offsetWidth),
-    )}px`;
-    element.style.top = above
-      ? `${coords.top - frame.top - 6 - element.offsetHeight}px`
-      : `${coords.bottom - frame.top + 6}px`;
+    const sign = view.coordsAtPos(query.from);
+    const end = view.coordsAtPos(query.to);
+    return {
+      bottom: Math.max(sign.bottom, end.bottom),
+      left: sign.left,
+      right: end.right,
+      top: sign.top,
+    };
   });
+
+  // The item reached with the arrows is brought in sight: the list moves,
+  // not the page.
+  useLayoutEffect(() => {
+    const list = box.current;
+    const item = list?.children[index];
+    if (list && item instanceof HTMLElement) {
+      const { offsetHeight: height, offsetTop: top } = item;
+      list.scrollTop = Math.max(
+        Math.min(list.scrollTop, top),
+        top + height - list.clientHeight,
+      );
+    }
+  }, [index]);
 
   if (items.length === 0) {
     return null;
