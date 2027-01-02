@@ -771,6 +771,29 @@ describe("a save whose answer is lost (a phone put away in the middle)", () => {
     });
   });
 
+  test("is undone on the server too, when what it sent is erased", async () => {
+    const server = fakeServer({ content: "Liste", version: 3 });
+    const { clock, events, saver, type } = setup({
+      content: "Liste",
+      server,
+      version: 3,
+    });
+    server.setUnheard(true);
+    type("Liste secret");
+    await clock.run();
+    expect(server.notes.get(ID)?.content).toBe("Liste secret");
+    server.setUnheard(false);
+    type("Liste");
+    await clock.run();
+    await settle();
+    expect(server.notes.get(ID)).toMatchObject({
+      content: "Liste",
+      version: 5,
+    });
+    expect(saver.status).toBe("saved");
+    expect(events).toEqual(["saved"]);
+  });
+
   test("still tells the change of another device", async () => {
     const { clock, events, saver, server, type } = setup();
     server.setUnheard(true);

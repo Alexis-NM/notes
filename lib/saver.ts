@@ -241,7 +241,9 @@ export class NoteSaver {
       return;
     }
     const content = this.options.read();
-    if (content === this.saved) {
+    // What the server holds is sure only once it has answered: a word typed,
+    // sent without an answer, then erased, is still there.
+    if (content === this.saved && this.unanswered.length === 0) {
       this.dirty = false;
       this.options.drafts.delete(this.options.id);
       this.setStatus("saved");
