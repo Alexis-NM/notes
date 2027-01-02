@@ -255,6 +255,11 @@ export function NoteRow({
   );
 }
 
+/** A new folder goes by its name, maybe far down the list: the list follows. */
+const show = (field: HTMLInputElement | null) => {
+  field?.scrollIntoView({ block: "nearest" });
+};
+
 /** The name of a folder being named: Enter or leaving keeps it, Escape does not. */
 function RenameInput({
   initial,
@@ -292,6 +297,7 @@ function RenameInput({
           finish(null);
         }
       }}
+      ref={show}
       value={value}
     />
   );
