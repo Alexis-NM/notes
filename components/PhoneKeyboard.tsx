@@ -5,6 +5,9 @@ import { followView, measureKeyboard } from "./place";
 
 /** A phone's keyboard, measured for the styles as it comes and goes. */
 export function PhoneKeyboard() {
-  useEffect(() => followView(measureKeyboard), []);
+  useEffect(() => {
+    measureKeyboard();
+    return followView(measureKeyboard);
+  }, []);
   return null;
 }

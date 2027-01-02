@@ -55,28 +55,60 @@ export function windowTop(): number {
 }
 
 /**
- * Over the keys of a phone's keyboard, a bar of words comes and goes as one
- * types, and the page is told each time. What shows is counted as if it were
- * there: what floats, and the text, would move with it otherwise.
+ * What a phone's keyboard leaves of the screen, by its width (a phone is held
+ * both ways): at the least since it came up, and the times before. It tells
+ * of itself in several goes, its keys, then the bars over them, sometimes
+ * once one has typed: counted so, it is whole from the first, or what floats,
+ * and the text, would move at each.
  */
-const WORDS = 48;
-/** What shows over the keyboard, as last counted: only more than that bar changes it. */
-let steady: number | null = null;
+const left = {
+  before: new Map<number, number>(),
+  now: new Map<number, number>(),
+};
 
-function heightOver(height: number): number {
+/** The first time, a little less than it leaves of any phone. */
+function leftOnceWhole(seen: VisualViewport): number {
+  const height = pageHeight();
+  return (
+    left.before.get(Math.round(seen.width)) ??
+    height * (height > seen.width ? 0.46 : 0.36)
+  );
+}
+
+function heightOver(seen: VisualViewport): number {
+  const width = Math.round(seen.width);
   if (!keyboardUp()) {
-    steady = null;
-    return height;
+    for (const [width, height] of left.now) {
+      left.before.set(width, height);
+    }
+    left.now.clear();
+    return seen.height;
   }
-  if (steady === null || height < steady || height > steady + 2 * WORDS) {
-    steady = height - Math.min(WORDS, 0.2 * height);
-  }
-  return steady;
+  const least = Math.min(seen.height, left.now.get(width) ?? seen.height);
+  left.now.set(width, least);
+  return Math.min(least, leftOnceWhole(seen));
 }
 
 /** The top of what shows, as boxes are counted. */
 const shownTop = (seen: VisualViewport) =>
   keyboardUp() && windowTop() > -1 ? seen.offsetTop : 0;
+
+/** The tallest the window has been, by its width. */
+const tallest = new Map<number, number>();
+
+/** Whether it is shorter by a keyboard: some browsers shrink it for theirs. */
+function madeRoom(): boolean {
+  const [height, width] = [pageHeight(), window.innerWidth];
+  const most = Math.max(height, tallest.get(width) ?? 0);
+  tallest.set(width, most);
+  return most - height > KEYBOARD_MIN;
+}
+
+/** On a phone, a text that has the focus has its keyboard up, told or not. */
+export const writing = () =>
+  matchMedia("(pointer: coarse)").matches &&
+  document.activeElement instanceof HTMLElement &&
+  document.activeElement.isContentEditable;
 
 /**
  * What can be seen of the page, as boxes are counted: on a phone, less than
@@ -90,7 +122,7 @@ export function visibleArea(): Box & { height: number } {
     const height = window.innerHeight - covered();
     return { bottom: height, height, left: 0, right, top: 0 };
   }
-  const height = heightOver(seen.height);
+  const height = heightOver(seen);
   const top = shownTop(seen);
   return { bottom: top + height, height, left: 0, right, top };
 }
@@ -104,6 +136,7 @@ export function visibleArea(): Box & { height: number } {
  * (`--hidden-below`). None of them without a keyboard.
  */
 export function measureKeyboard() {
+  madeRoom();
   const { style } = document.documentElement;
   const px = (value: number) => `${Math.round(Math.max(0, value))}px`;
   const { height, top } = visibleArea();
@@ -163,12 +196,25 @@ interface Placing {
 
 /** A sheet in its place. */
 interface Put {
+  /** Placed over a keyboard, which may leave it more room as it goes. */
+  keyboard: boolean;
   /** From the corner of what opened it. */
   left: number;
-  /** How much of the page showed then. */
-  shown: number;
   side: Spot["side"];
   top: number;
+  /** Its size when it is not cut short: another one asks for another place. */
+  whole: string;
+}
+
+/** The size of a sheet, were it not cut short. */
+function wholeOf(sheet: HTMLElement): string {
+  const { scrollTop, style } = sheet;
+  const { maxHeight } = style;
+  style.maxHeight = "";
+  const whole = `${sheet.offsetWidth} ${sheet.offsetHeight}`;
+  style.maxHeight = maxHeight;
+  sheet.scrollTop = scrollTop;
+  return whole;
 }
 
 /** Puts a sheet beside its anchor, whole in what can be seen. */
@@ -186,13 +232,21 @@ function put(
     .filter((line) => line.offsetHeight >= LINE_MIN)
     .map((line) => line.offsetTop + line.offsetHeight / 2);
   const seen = visibleArea();
+  // A keyboard not told yet counts too, unless the page is to slide for it.
+  const view = window.visualViewport;
+  const told = keyboardUp() || madeRoom();
+  const coming = view && writing() && !told && leftOnceWhole(view);
+  const bottom =
+    coming && anchor.bottom < coming
+      ? Math.min(coming, seen.bottom)
+      : seen.bottom;
   // Of the page it belongs to: not under the sidebar beside it.
   const page = sheet.closest("main")?.getBoundingClientRect();
   const spot = spotFor(
     anchor,
     { cuts, height, width },
     {
-      bottom: seen.bottom,
+      bottom,
       left: Math.max(seen.left, page?.left ?? 0),
       right: Math.min(seen.right, page?.right ?? seen.right),
       top: seen.top + under,
@@ -208,29 +262,31 @@ function put(
   }
   sheet.scrollTop = scrollTop;
   return {
+    keyboard: keyboardUp() || writing(),
     left: spot.left - anchor.left,
-    shown: seen.height,
     side: spot.side,
     top: spot.top - anchor.top,
+    whole: `${width} ${height}`,
   };
 }
 
 /**
- * Whether it can stay as it is: whole still, where it was put, and with no
- * more room than it had. On a phone, the keyboard and the page move in
- * several goes: a sheet that holds does not move at each.
+ * Whether it can stay as it is: whole still, and where it was put. Once there,
+ * it does not move: neither as the page is drawn again, nor as the keyboard
+ * comes in several goes; only if it would be hidden, or to have back the room
+ * of a keyboard that has gone.
  */
 function holds(sheet: HTMLElement, anchor: Box, was: Put): boolean {
   const box = sheet.getBoundingClientRect();
-  const seen = window.visualViewport;
   const { top } = visibleArea();
+  const shown = window.visualViewport?.height ?? window.innerHeight;
   const near = (a: number, b: number) => Math.abs(a - b) < 5;
   return (
     box.top >= top &&
-    box.bottom <= top + (seen?.height ?? window.innerHeight) &&
+    box.bottom <= top + shown &&
     near(box.left, anchor.left + was.left) &&
     near(box.top, anchor.top + was.top) &&
-    visibleArea().height <= was.shown + 2 * WORDS
+    was.keyboard === (keyboardUp() || writing())
   );
 }
 
@@ -247,8 +303,8 @@ export function usePlaced(
 ) {
   const open = anchorOf !== null;
   const last = useRef<Put | null>(null);
-  /** `again`: nothing of it changed, only what is around it. */
-  const place = useEffectEvent((again: boolean) => {
+  /** `drawn`: what it holds may have changed, not only what is around it. */
+  const place = useEffectEvent((drawn: boolean) => {
     const element = sheet.current;
     const anchor = element && anchorOf?.();
     if (!(element && anchor)) {
@@ -256,7 +312,11 @@ export function usePlaced(
       return;
     }
     const was = last.current;
-    if (again && was && holds(element, anchor, was)) {
+    if (
+      was &&
+      holds(element, anchor, was) &&
+      !(drawn && wholeOf(element) !== was.whole)
+    ) {
       return;
     }
     const above =
@@ -266,13 +326,13 @@ export function usePlaced(
     last.current = put(element, anchor, { ...options, above });
   });
 
-  useLayoutEffect(() => place(false));
+  useLayoutEffect(() => place(true));
 
   useEffect(() => {
     if (!open) {
       return;
     }
-    const stop = followView(() => place(true));
+    const stop = followView(() => place(false));
     // A sheet of the window follows what opened it; one of the text scrolls
     // with it.
     const onScroll = (event: Event) => {
@@ -281,7 +341,7 @@ export function usePlaced(
         element?.offsetParent === null &&
         !(event.target instanceof Node && element.contains(event.target))
       ) {
-        place(true);
+        place(false);
       }
     };
     window.addEventListener("scroll", onScroll, true);

@@ -2,7 +2,6 @@ import type { EditorView } from "prosemirror-view";
 import {
   KEYBOARD_MIN,
   measureKeyboard,
-  SETTLED,
   visibleArea,
   windowTop,
 } from "@/components/place";
@@ -23,25 +22,19 @@ const AIR = 12;
 export const BAR = BAR_ALONE + AIR;
 /** The room left under the line, with a mouse: about two lines. */
 const ROOM = 64;
-/**
- * On a phone, where it would sit against the keyboard: this much of what
- * shows, and the bar of words over its keys (components/place.ts).
- */
-const PHONE_ROOM = 0.15;
 
-const roomBelow = (height: number) =>
-  matchMedia("(pointer: coarse)").matches ? height * PHONE_ROOM : ROOM;
+const withFinger = () => matchMedia("(pointer: coarse)").matches;
+const shown = () => window.visualViewport?.height ?? window.innerHeight;
 
 /**
  * Where the page puts the line of the cursor when it has to scroll for it,
  * for the editor's scrollMargin: how far from the edges. ProseMirror counts
- * them from the top of the window to the height of what shows.
+ * them from the top of the window to the height of what shows. On a phone,
+ * just over its keyboard, the bars over its keys included.
  */
 export const cursorMargins = {
   get bottom() {
-    const { bottom, height } = visibleArea();
-    const shown = window.visualViewport?.height ?? window.innerHeight;
-    return shown - bottom + roomBelow(height);
+    return withFinger() ? shown() - visibleArea().bottom + AIR : ROOM;
   },
   left: 5,
   right: 5,
@@ -50,10 +43,17 @@ export const cursorMargins = {
   },
 };
 
-/** And when it has to, for its scrollThreshold: over the top, once it is hidden. */
+/** As it slides the page for its keyboard, Safari leaves 8px under the cursor. */
+const AGAINST = 6;
+
+/**
+ * And when it has to, for its scrollThreshold: on a phone, once the line goes
+ * under the keys. Against them, where Safari puts it, it stays: brought away
+ * from there, the page would move twice.
+ */
 export const cursorThresholds = {
   get bottom() {
-    return cursorMargins.bottom;
+    return withFinger() ? AGAINST - visibleArea().top : ROOM;
   },
   left: 5,
   right: 5,
@@ -62,29 +62,30 @@ export const cursorThresholds = {
   },
 };
 
+/** Safari slides the page as its keyboard comes up, for about as long. */
+const STILL = 600;
+
 /**
- * Wherever a phone's keyboard opens, the line of the cursor is brought back
- * in sight, over it, in one slide: Safari leaves it against the keys. The
- * page has been given as much room at its end (`--keyboard`,
- * components/place.ts). Only as it opens: one may scroll away afterwards.
- * Returns how to stop.
+ * Where a phone's keyboard opens, the browser brings the line of the cursor
+ * in sight by itself. Should it be hidden all the same once the page is
+ * still, it is brought there, in one slide. The page has been given as much
+ * room at its end (`--keyboard`, components/place.ts). Only as the keyboard
+ * opens: one may scroll away afterwards. Returns how to stop.
  */
 export function keepInSight(getView: () => EditorView | null): () => void {
   const seen = window.visualViewport;
-  let { height } = visibleArea();
-  let settled: ReturnType<typeof setTimeout> | undefined;
+  let height = shown();
+  let waiting: ReturnType<typeof setTimeout> | undefined;
   const reveal = () => {
-    settled = undefined;
+    waiting = undefined;
     const view = getView();
     if (!view?.hasFocus()) {
       return;
     }
     const { bottom, top } = view.coordsAtPos(view.state.selection.head);
-    const area = visibleArea();
-    const low = area.bottom - roomBelow(area.height);
     const by =
-      bottom > low
-        ? bottom - low
+      bottom > shown() - cursorThresholds.bottom
+        ? bottom - shown() + cursorMargins.bottom
         : top < cursorThresholds.top
           ? top - cursorMargins.top
           : 0;
@@ -93,23 +94,36 @@ export function keepInSight(getView: () => EditorView | null): () => void {
       window.scrollBy({ behavior: still ? "auto" : "smooth", top: by });
     }
   };
+  const wait = () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(reveal, STILL);
+  };
   const onResize = () => {
     measureKeyboard();
-    const before = height;
-    height = visibleArea().height;
-    const opens = before - height > KEYBOARD_MIN;
-    if (opens) {
-      reveal();
-    }
-    if (opens || settled) {
-      // Safari may slide the page too: once more after.
-      clearTimeout(settled);
-      settled = setTimeout(reveal, SETTLED);
+    const opens = height - shown() > KEYBOARD_MIN;
+    height = shown();
+    if (opens || waiting) {
+      wait();
     }
   };
+  // Told once the page has stopped sliding: still from then on.
+  const onScroll = () => {
+    if (waiting) {
+      wait();
+    }
+  };
+  // A finger takes the page elsewhere: it knows where.
+  const onTouch = () => {
+    clearTimeout(waiting);
+    waiting = undefined;
+  };
   seen?.addEventListener("resize", onResize);
+  seen?.addEventListener("scroll", onScroll);
+  window.addEventListener("touchmove", onTouch, { passive: true });
   return () => {
-    clearTimeout(settled);
+    clearTimeout(waiting);
     seen?.removeEventListener("resize", onResize);
+    seen?.removeEventListener("scroll", onScroll);
+    window.removeEventListener("touchmove", onTouch);
   };
 }

@@ -13,15 +13,9 @@ import {
 } from "react";
 import { Icon, type IconName } from "./Icon";
 import styles from "./Menu.module.scss";
-import { usePlaced } from "./place";
+import { usePlaced, writing } from "./place";
 
 const ITEMS = '[role^="menuitem"]:not([disabled])';
-
-/** On a phone, a text that has the focus has the keyboard up with it. */
-const writing = () =>
-  matchMedia("(pointer: coarse)").matches &&
-  document.activeElement instanceof HTMLElement &&
-  document.activeElement.isContentEditable;
 
 /**
  * A button opening a menu in the top layer (the Popover API): a click

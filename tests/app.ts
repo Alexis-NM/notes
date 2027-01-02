@@ -208,18 +208,25 @@ export class App {
     }
   }
 
-  /** On a phone, its keyboard comes up, or goes; taller by `more`. */
-  async keyboard(up = true, more = 0) {
-    if (this.touch) {
-      const { height = 0, width = 0 } = this.page.viewportSize() ?? {};
-      await this.page.evaluate(
-        (taken) =>
-          window.dispatchEvent(new CustomEvent("keyboard", { detail: taken })),
-        up ? keyboardOf(height, width) + more : 0,
-      );
-      // The line being written comes back in sight (caret.ts), in one slide.
-      await this.page.waitForTimeout(700);
+  /**
+   * On a phone, its keyboard comes up, or goes; `short` of that much, its bars
+   * not being there. Where the page is at once, slid by Safari.
+   */
+  async keyboard(up = true, short = 0): Promise<number> {
+    if (!this.touch) {
+      return 0;
     }
+    const { height = 0, width = 0 } = this.page.viewportSize() ?? {};
+    const at = await this.page.evaluate(
+      (taken) => {
+        window.dispatchEvent(new CustomEvent("keyboard", { detail: taken }));
+        return scrollY;
+      },
+      up ? keyboardOf(height, width) - short : 0,
+    );
+    // The app then looks whether the line being written is in sight (caret.ts).
+    await this.page.waitForTimeout(700);
+    return at;
   }
 
   menu(label: string): Locator {

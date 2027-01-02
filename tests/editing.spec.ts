@@ -290,7 +290,7 @@ test("the line being written stays in sight", async ({ app, page }) => {
       : null;
   });
   expect(room?.above).toBeGreaterThan(0);
-  expect(room?.below).toBeGreaterThan(20);
+  expect(room?.below).toBeGreaterThan(3);
 });
 
 test("a finger beside a line puts the cursor in it", async ({ app, page }) => {

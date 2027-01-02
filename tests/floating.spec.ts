@@ -203,7 +203,7 @@ test("the search, over a phone's keyboard", async ({ app, page }) => {
   await expect(app.text).toContainText(word);
 });
 
-test("a message, over a phone's keyboard", async ({ app, page }) => {
+test("a message, over a phone's keyboard", async ({ app }) => {
   await app.open(TABLE);
   await app.write("fin");
   await app.keyboard();
@@ -211,51 +211,125 @@ test("a message, over a phone's keyboard", async ({ app, page }) => {
     await app.text.getByText("fin").hover();
   }
   await app.choose("Actions de la ligne", "Supprimer");
-  const undo = page.getByRole("button", { name: "Annuler" });
+  const undo = app.menu("Annuler");
   await app.expectInSight(undo);
   await app.expectSaved(TABLE.replace("\n\nfin", ""));
   await app.press(undo);
   await app.expectSaved(TABLE);
 });
 
-test("the bar of words over a phone's keys comes and goes: nothing moves", async ({
+// An iPhone tells of its keyboard in several goes, its keys, then the two bars
+// over them, and sometimes late: [when, short of how many bars before the
+// slash is typed, null for not told at all, then after it].
+const GOES: [string, number | null, number[]][] = [
+  ["told after the slash", null, [0]],
+  ["its bars told after it", 2, [1, 0]],
+  ["its bars gone with it, then back", 0, [1, 2, 0]],
+];
+
+for (const [when, first, then] of GOES) {
+  test(`a list stays where it is put: the keyboard ${when}`, async ({
+    app,
+    page,
+  }) => {
+    test.skip(!app.touch, "only a phone has one");
+    const bar = (page.viewportSize()?.height ?? 0) > 500 ? 45 : 27;
+    // As laid out: it is still fading in.
+    const place = () =>
+      page.getByRole("listbox").evaluate((element) => {
+        const { offsetHeight, offsetTop } = element as HTMLElement;
+        return { height: offsetHeight, page: scrollY, top: offsetTop };
+      });
+    // At the end of a long note, the page has to slide for a keyboard first.
+    for (const note of first === null ? [""] : ["", LONG]) {
+      await app.open(note);
+      await app.write();
+      if (first !== null) {
+        await app.keyboard(true, first * bar);
+      }
+      await app.type(...(note ? ["⏎"] : []), "/");
+      const list = page.getByRole("listbox");
+      const put = await place();
+      for (const short of then) {
+        await app.keyboard(true, short * bar);
+        expect(await place()).toEqual(put);
+        await app.expectInSight(list);
+      }
+      // Nor as the note is saved, a moment later, and the page drawn again.
+      await app.expectState("Enregistré");
+      await page.waitForTimeout(100);
+      expect(await place()).toEqual(put);
+    }
+  });
+}
+
+test("a list where the browser shrinks the page for its keyboard", async ({
   app,
   page,
 }) => {
   test.skip(!app.touch, "only a phone has one");
-  // As laid out: what slides in as it opens is still on its way.
-  const placeOf = (selector: string) =>
-    page.locator(selector).evaluate((element) => {
-      const { offsetHeight: height, offsetTop: top } = element as HTMLElement;
-      return { height, page: scrollY, top };
-    });
-  for (const [note, keys] of [
-    ["", ["/"]],
-    [LONG, ["⏎", "/"]],
-  ] as const) {
-    await app.open(note);
-    await app.write();
-    await app.keyboard();
-    await app.type(...keys);
-    const list = page.getByRole("listbox");
-    await app.expectInSight(list);
-    const before = await placeOf('[role="listbox"]');
-    // As tall as it is on an iPhone, held upright or lying down.
-    const words = (page.viewportSize()?.height ?? 0) > 500 ? 45 : 27;
-    for (const more of [words, 0]) {
-      await app.keyboard(true, more);
-      expect(await placeOf('[role="listbox"]')).toEqual(before);
-      await app.expectInSight(list);
-    }
-    await app.type("⎋");
-  }
+  const { height = 0, width = 0 } = page.viewportSize() ?? {};
+  await app.open();
+  await app.write();
+  // As Safari does from 27.3, and others: that keyboard is not counted twice.
+  const shown = Math.round(height * 0.5);
+  await page.setViewportSize({ height: shown, width });
+  await app.type("/");
+  const list = page.getByRole("listbox");
+  await app.expectInSight(list);
+  // Whole, or down to the keyboard, less half a line: one sees it goes on.
+  const room = await list.evaluate((element) =>
+    element.style.maxHeight
+      ? window.innerHeight - element.getBoundingClientRect().bottom
+      : 0,
+  );
+  expect(room).toBeLessThan(60);
+});
+
+test("the search stays where it is, the bars of the keyboard come and gone", async ({
+  app,
+  page,
+}) => {
+  test.skip(!app.touch, "only a phone has one");
+  await app.open();
   await page.keyboard.press("ControlOrMeta+k");
+  await app.keyboard();
   const dialog = page.getByRole("dialog");
   await app.expectInSight(dialog);
-  const before = await placeOf("dialog[open]");
+  const before = await dialog.boundingBox();
   await app.keyboard(true, 27);
-  expect(await placeOf("dialog[open]")).toEqual(before);
-  await app.expectInSight(dialog);
+  expect(await dialog.boundingBox()).toEqual(before);
+});
+
+test("a line touched low on the screen: the page moves once, with the keyboard", async ({
+  app,
+  page,
+}) => {
+  test.skip(!app.touch, "only a phone has one");
+  await app.open(LONG);
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement).blur();
+    scrollTo(0, 200);
+  });
+  const low = (page.viewportSize()?.height ?? 0) - 50;
+  const lines = await app.text.locator("p").all();
+  const boxes = await Promise.all(lines.map((line) => line.boundingBox()));
+  const line =
+    lines[boxes.findLastIndex((box) => box && box.y + box.height < low)];
+  await line.tap();
+  /** Where the page is, if the line is over the keyboard. */
+  const at = () =>
+    line.evaluate((element) => {
+      const { bottom } = element.getBoundingClientRect();
+      const shown = window.visualViewport?.height ?? 0;
+      return bottom < shown ? scrollY : "the line is hidden";
+    });
+  const slid = await app.keyboard();
+  await page.waitForTimeout(300);
+  expect(await at()).toBe(slid);
+  // Nor with the first letters.
+  await app.type("abc");
+  expect(await at()).toBe(slid);
 });
 
 test("a link touched low on the screen: what it leads to, over the keyboard", async ({
