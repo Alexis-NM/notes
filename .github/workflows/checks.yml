@@ -74,6 +74,9 @@ jobs:
       - name: The engines of Safari and of Chrome
         run: bunx playwright install --with-deps webkit chromium
       - run: docker compose up --detach --wait
-      - run: bun run build
+      - name: Built for a site whose login asks for a code, as the real one
+        run: bun run build
+        env:
+          SITE_TOTP_SECRET: any, it is read again when the site starts
       # On a database of its own, with a password made for the time of the tests.
       - run: bun run test:ui

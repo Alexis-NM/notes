@@ -84,9 +84,10 @@ export class App {
     /** A touch screen: a finger, and a keyboard over the page. */
     readonly touch: boolean,
   ) {
-    // A request cut off because its page is left, or offline, is no error.
+    // A request cut off because its page is left, or offline, is no error;
+    // nor is a word of the viewport that an older Safari does not know.
     const cut =
-      /Load failed|Failed to fetch|Failed to load resource: net::|^\[object Event\]$/;
+      /Load failed|Failed to fetch|Failed to load resource: net::|^\[object Event\]$|interactive-widget/;
     const tell = (error: string) => {
       if (!cut.test(error)) {
         this.errors.push(error);
