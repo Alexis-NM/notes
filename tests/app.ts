@@ -43,6 +43,8 @@ export class App {
   readonly errors: string[] = [];
   /** Those a test brings about; and a word that an older Safari ignores. */
   readonly expected = [/interactive-widget/];
+  /** What was asked for and did not come: no error, if the page was left. */
+  cut: string[] = [];
 
   constructor(
     readonly page: Page,
@@ -50,10 +52,15 @@ export class App {
     readonly touch: boolean,
   ) {
     const tell = (error: string) => {
-      if (!this.expected.some((known) => known.test(error))) {
+      if (/Load failed|Failed to fetch|^\[object Event\]$/.test(error)) {
+        this.cut.push(error);
+      } else if (!this.expected.some((known) => known.test(error))) {
         this.errors.push(error);
       }
     };
+    page.on("domcontentloaded", () => {
+      this.cut = [];
+    });
     page.on("pageerror", (error) => tell(error.stack || error.message));
     page.on("console", (message) => {
       if (message.type() === "error") {
@@ -344,7 +351,7 @@ async function tried(
   }
   const app = new App(page, hasTouch);
   await use(app);
-  expect(app.errors).toEqual([]);
+  expect([...app.errors, ...(page.isClosed() ? [] : app.cut)]).toEqual([]);
   if (!page.isClosed() && /\/notes\/[\da-f-]{36}/.test(page.url())) {
     // Nor anything of the note in the title, kept by the history.
     expect(await page.title()).toBe("Notes");

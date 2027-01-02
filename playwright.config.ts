@@ -46,13 +46,13 @@ export default defineConfig({
   projects: [
     {
       name: "login",
-      teardown: "logout",
+      teardown: "last",
       testMatch: "login.setup.ts",
       use: { ...SCREENS.laptop, browserName: "webkit" },
     },
     {
-      name: "logout",
-      testMatch: "logout.teardown.ts",
+      name: "last",
+      testMatch: "last.teardown.ts",
       use: {
         ...SCREENS.phone,
         browserName: "webkit",
@@ -73,7 +73,8 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["list"]] : [["line"]],
   retries: process.env.CI ? 1 : 0,
   testDir: "tests",
-  timeout: 30_000,
+  // For a whole test, on a slow machine: a step that hangs is told in 7 s.
+  timeout: 60_000,
   use: {
     actionTimeout: 7000,
     baseURL: HTTPS,

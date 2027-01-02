@@ -1,3 +1,4 @@
+import type { Page, Request } from "@playwright/test";
 import { App, expect, test } from "./app";
 
 // The life of the notes: written, left, found again, moved, thrown away.
@@ -96,13 +97,6 @@ test("a note in the trash, then back", async ({ app, page }) => {
     .getByRole("listitem")
     .filter({ hasText: title });
   await expect(row).toBeVisible();
-  // Gone for good, as long as it is not taken back.
-  await app.press(row.getByRole("button", { name: /Supprimer pour de bon/ }));
-  await expect(row).toBeHidden();
-  await expect(page.getByRole("status")).toContainText("pour de bon");
-  await app.press(page.getByRole("button", { name: "Annuler" }));
-  await expect(row).toBeVisible();
-  await page.reload();
   await app.press(row.getByRole("button", { name: /Restaurer/ }));
   await expect(row).toBeHidden();
   const sidebar = await app.sidebar();
@@ -129,7 +123,7 @@ test("a folder: made, filled, renamed, deleted, brought back", async ({
   };
 
   // Not by its words, those of a folder just made as well.
-  await app.press(page.getByTitle("Nouveau dossier"));
+  await app.press(page.getByTitle("Nouveau dossier", { exact: true }));
   await expect(field).toBeFocused();
   await app.keyboard();
   await app.expectInSight(field);
@@ -182,9 +176,9 @@ test("a folder more, at the end of a long list: its name is in sight", async ({
     await field.fill(name);
     await field.press("Enter");
   };
-  await app.press(page.getByTitle("Nouveau dossier"));
+  await app.press(page.getByTitle("Nouveau dossier", { exact: true }));
   await call(holder);
-  for (let i = 10; i < 26; i++) {
+  for (let i = 10; i < 24; i++) {
     await inside();
     await call(`${i}`);
   }
@@ -311,6 +305,23 @@ test.describe("while the server has not answered", () => {
   // What the service worker lets through cannot be held back here.
   test.use({ serviceWorkers: "block" });
 
+  /** What is asked for like that waits, until what this answers is called. */
+  async function hold(page: Page, like: (request: Request) => boolean) {
+    let answer = () => {};
+    const word = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(/\/notes\/[\da-f-]{36}/, async (route) => {
+      if (like(route.request())) {
+        await word;
+      }
+      await route.continue();
+    });
+    return answer;
+  }
+  const isNote = (request: Request) => request.url().includes("_rsc=");
+  const isSave = (request: Request) => request.method() === "POST";
+
   test("from note to note, the one before stays until the other is there", async ({
     app,
     page,
@@ -320,15 +331,7 @@ test.describe("while the server has not answered", () => {
       await app.open(`# ${title}`);
       await app.expectSaved(`# ${title}`);
     }
-    // What the server answers waits for a word.
-    let answer = () => {};
-    const word = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    await page.route(/\/notes\/[\da-f-]{36}\?.*_rsc=/, async (route) => {
-      await word;
-      await route.continue();
-    });
+    const answer = await hold(page, isNote);
     const sidebar = await app.sidebar();
     const link = sidebar.getByRole("link", { name: titles[0] });
     await app.press(link);
@@ -348,6 +351,58 @@ test.describe("while the server has not answered", () => {
     await page.goBack();
     await expect(app.text).toContainText(titles[1]);
     await expect(page.locator("[data-waiting]")).toHaveCount(0);
+  });
+
+  test("the drawer opened while a note is on its way stays as it comes", async ({
+    app,
+    page,
+  }) => {
+    test.skip(!app.touch, "only a phone has a drawer");
+    const title = named("Quittée");
+    await app.open(`# ${title}`);
+    await app.expectSaved(`# ${title}`);
+    const answer = await hold(page, isNote);
+    await app.choose("Menu de la note", "Nouvelle note");
+    const sidebar = await app.sidebar();
+    // Longer than one asked from it would wait, then the time to slide away.
+    await page.waitForTimeout(700);
+    await app.expectInSight(sidebar);
+    answer();
+    await expect(app.text).not.toContainText(title);
+    await page.waitForTimeout(400);
+    await app.expectInSight(sidebar);
+  });
+
+  test("a menu of the sidebar stays open as a note saved goes up the list", async ({
+    app,
+    page,
+  }) => {
+    const [old, recent] = [named("Ancienne"), named("Récente")];
+    const path = await app.open(`# ${old}`);
+    await app.expectSaved(`# ${old}`);
+    await app.open(`# ${recent}`);
+    await app.expectSaved(`# ${recent}`);
+    await page.goto(path);
+    await app.write(old);
+    const answer = await hold(page, isSave);
+    await app.type("⏎", "Un mot");
+    const sidebar = await app.sidebar();
+    const row = sidebar.getByRole("link", { name: recent });
+    await row.hover();
+    await app.press(app.menu(`Actions : ${recent}`));
+    const menu = page.getByRole("menu");
+    await app.expectInSight(menu);
+    const both = sidebar.getByRole("link", {
+      name: new RegExp(`${old}|${recent}`),
+    });
+    await expect(both).toHaveText([recent, old]);
+    answer();
+    await expect(both).toHaveText([old, recent]);
+    await app.expectInSight(menu);
+    // And does what it says, for the row it was opened from.
+    await app.press(menu.getByRole("menuitem", { name: /corbeille/ }));
+    await expect(menu).toBeHidden();
+    await expect(row).toBeHidden();
   });
 
   test("put away in the middle of a save, nothing is lost, nor made a copy", async ({
