@@ -5,7 +5,7 @@ import { KeyboardFocus } from "@/components/KeyboardFocus";
 import { PageSettings } from "@/components/PageSettings";
 import { PhoneKeyboard } from "@/components/PhoneKeyboard";
 import { ServiceWorker } from "@/components/ServiceWorker";
-import { SETTINGS_SCRIPT, THEME_COLORS } from "@/lib/settings";
+import { SETTINGS_SCRIPT } from "@/lib/settings";
 import "@/styles/globals.scss";
 
 // The interface speaks Archivo, the name is on label tape (app/fonts). The
@@ -39,13 +39,11 @@ export const metadata: Metadata = {
   },
 };
 
+// No `themeColor`: the color of the browser's bars is the page's own, which
+// the reader may choose (lib/bars.ts).
 export const viewport: Viewport = {
   // The keyboard of a phone shrinks the page rather than covering the note.
   interactiveWidget: "resizes-content",
-  themeColor: [
-    { color: THEME_COLORS.light, media: "(prefers-color-scheme: light)" },
-    { color: THEME_COLORS.dark, media: "(prefers-color-scheme: dark)" },
-  ],
   viewportFit: "cover",
 };
 

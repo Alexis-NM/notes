@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { colorBars, DARK } from "@/lib/bars";
 import {
   applySettings,
   parseSettings,
@@ -9,9 +10,8 @@ import {
 } from "@/lib/settings";
 
 /**
- * Once the page is there: the color of the browser's bars, as the theme
- * chosen (the script of app/layout.tsx runs before those tags exist), and
- * the settings changed in another tab.
+ * While the page is there: the settings changed in another tab, and the
+ * browser's bars, which follow the system when it turns to night or day.
  */
 export function PageSettings() {
   useEffect(() => {
@@ -23,8 +23,14 @@ export function PageSettings() {
         window.dispatchEvent(new Event(SETTINGS_CHANGE));
       }
     };
+    const system = matchMedia(DARK);
+    const onSystem = () => colorBars();
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    system.addEventListener("change", onSystem);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      system.removeEventListener("change", onSystem);
+    };
   }, []);
   return null;
 }

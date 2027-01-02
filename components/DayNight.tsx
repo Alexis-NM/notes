@@ -1,16 +1,12 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { DARK, isNight } from "@/lib/bars";
 import { subscribeSettings, updateSettings } from "@/lib/settings";
 import styles from "./DayNight.module.scss";
 
-const DARK = "(prefers-color-scheme: dark)";
-
-/** Night: chosen, or the system's while nothing is (styles/globals.scss). */
-function isNight() {
-  const theme = document.documentElement.dataset.theme;
-  return theme === "dark" || (theme !== "light" && matchMedia(DARK).matches);
-}
+/** How long the page takes to dim (styles/globals.scss), in milliseconds. */
+const FADE = 500;
 
 function subscribe(onChange: () => void) {
   const system = matchMedia(DARK);
@@ -24,12 +20,13 @@ function subscribe(onChange: () => void) {
 
 // A quarter turn, remembered: from then on the system is no longer
 // followed. The page dims in one cross-fade around the knob, which keeps
-// turning in front of it (styles/globals.scss).
+// turning in front of it (styles/globals.scss), and the browser's bars dim
+// with it.
 function turn() {
   const theme = isNight() ? "light" : "dark";
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!still && "startViewTransition" in document) {
-    document.startViewTransition(() => updateSettings({ theme }));
+    document.startViewTransition(() => updateSettings({ theme }, FADE));
   } else {
     updateSettings({ theme });
   }

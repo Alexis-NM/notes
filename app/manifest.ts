@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { THEME_COLORS } from "@/lib/settings";
+import { THEME_COLORS } from "@/lib/bars";
 
 /**
  * Installable: on an iPhone from Safari (Share, then "Add to Home Screen"), on

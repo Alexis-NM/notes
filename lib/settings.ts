@@ -2,6 +2,8 @@
 // browser (localStorage, key "settings"), set on <html> as data attributes
 // before the first paint (SETTINGS_SCRIPT), read by styles/globals.scss.
 
+import { colorBars, DARK, THEME_COLORS } from "./bars";
+
 export type Theme = "system" | "light" | "dark";
 export type Font = "sans" | "serif" | "mono";
 export type Size = "s" | "m" | "l";
@@ -13,9 +15,6 @@ export interface Settings {
 }
 
 export const SETTINGS_KEY = "settings";
-
-/** The color of the browser's bars, as the page's background. */
-export const THEME_COLORS = { dark: "#161616", light: "#ffffff" } as const;
 
 const pick = <T extends string>(
   value: unknown,
@@ -40,9 +39,10 @@ export function parseSettings(value: string | null): Settings {
 
 /**
  * Before the first paint (app/layout.tsx), so that nothing flashes: the
- * settings, and on a computer the sidebar left closed.
+ * settings, on a computer the sidebar left closed, and the color of the
+ * browser's bars (lib/bars.ts).
  */
-export const SETTINGS_SCRIPT = `(()=>{try{var s=JSON.parse(localStorage.getItem("${SETTINGS_KEY}")||"{}"),r=document.documentElement;if(s.theme==="light"||s.theme==="dark")r.dataset.theme=s.theme;if(s.font==="serif"||s.font==="mono")r.dataset.font=s.font;if(s.size==="s"||s.size==="l")r.dataset.size=s.size;if(localStorage.getItem("sidebar")==="closed")r.dataset.sidebar="closed"}catch(e){}})()`;
+export const SETTINGS_SCRIPT = `(()=>{try{var s=JSON.parse(localStorage.getItem("${SETTINGS_KEY}")||"{}"),r=document.documentElement;if(s.theme==="light"||s.theme==="dark")r.dataset.theme=s.theme;if(s.font==="serif"||s.font==="mono")r.dataset.font=s.font;if(s.size==="s"||s.size==="l")r.dataset.size=s.size;if(localStorage.getItem("sidebar")==="closed")r.dataset.sidebar="closed"}catch(e){}var t=document.documentElement.dataset.theme,m=document.createElement("meta");m.name="theme-color";m.content=t==="dark"||t!=="light"&&matchMedia("${DARK}").matches?"${THEME_COLORS.dark}":"${THEME_COLORS.light}";document.head.append(m)})()`;
 
 /**
  * Dispatched once the settings are set on the page: changed here
@@ -69,20 +69,23 @@ export function currentSettings(): Settings {
   };
 }
 
-/** Changes settings: set on the page, and kept by the browser if it can. */
-export function updateSettings(change: Partial<Settings>) {
+/**
+ * Changes settings: set on the page, and kept by the browser if it can. The
+ * browser's bars follow over `fade` milliseconds, as the page does.
+ */
+export function updateSettings(change: Partial<Settings>, fade = 0) {
   const next = { ...currentSettings(), ...change };
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   } catch {
     // Private browsing: applied for this page only.
   }
-  applySettings(next);
+  applySettings(next, fade);
   window.dispatchEvent(new Event(SETTINGS_CHANGE));
 }
 
 /** Sets the settings on the page, the browser's bars included. */
-export function applySettings(settings: Settings) {
+export function applySettings(settings: Settings, fade = 0) {
   const root = document.documentElement;
   const set = (name: string, value: string, fallback: string) => {
     if (value === fallback) {
@@ -94,12 +97,5 @@ export function applySettings(settings: Settings) {
   set("theme", settings.theme, "system");
   set("font", settings.font, "sans");
   set("size", settings.size, "m");
-  for (const meta of document.querySelectorAll<HTMLMetaElement>(
-    'meta[name="theme-color"]',
-  )) {
-    const night =
-      settings.theme === "dark" ||
-      (settings.theme === "system" && meta.media.includes("dark"));
-    meta.content = night ? THEME_COLORS.dark : THEME_COLORS.light;
-  }
+  colorBars(fade);
 }

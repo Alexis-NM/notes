@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { veilBars } from "@/lib/bars";
 import styles from "./Palette.module.scss";
 
 export interface PaletteItem {
@@ -54,6 +55,7 @@ export function Palette(props: PaletteProps) {
     } else if (!open && element.open) {
       element.close();
     }
+    return open ? veilBars() : undefined;
   }, [open]);
 
   return (
