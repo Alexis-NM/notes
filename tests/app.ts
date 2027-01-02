@@ -9,32 +9,96 @@ import {
 // saved of it; and on a phone, its keyboard, which no browser driven from a
 // script opens.
 
-/** What a phone's keyboard takes, on its height and on its side. */
-const keyboardOf = (height: number, width: number) =>
-  height < width ? 210 : height > 600 ? 336 : 260;
+/**
+ * What the keyboard takes of a screen, over its keys the bar of words and
+ * the one of Safari ("OK") included.
+ */
+const keyboardOf = (height: number, width: number) => {
+  if (Math.min(height, width) > 700) {
+    return height > width ? 390 : 470;
+  }
+  return height < width ? 236 : height > 700 ? 381 : 304;
+};
 
-/** In the page, before anything of it runs. */
+/** In the page, before anything of it runs: what an iPhone does of it. */
 function asOnAPhone() {
-  // The keyboard covers the page, which is told by what it leaves of it.
   const seen = window.visualViewport;
   const height = Object.getOwnPropertyDescriptor(
     VisualViewport.prototype,
     "height",
   )?.get;
-  let keyboard = 0;
-  if (seen && height) {
-    Object.defineProperty(seen, "height", {
-      configurable: true,
-      get: () => height.call(seen) - keyboard,
-    });
+  if (!(seen && height)) {
+    return;
   }
-  window.addEventListener("keyboard", (event) => {
-    keyboard = (event as CustomEvent<number>).detail;
-    seen?.dispatchEvent(new Event("resize"));
+  // The keyboard covers the page, which is told by what it leaves of it.
+  let keyboard = 0;
+  Object.defineProperty(seen, "height", {
+    configurable: true,
+    get: () => height.call(seen) - keyboard,
   });
-  // The scroll bars of a computer, over what is at the edge, take its taps.
+  // To show the line being written, Safari slides the page under its window,
+  // what is fixed there with it; and it counts boxes from the top of what
+  // shows, not of the window (WebKit bug 306779).
+  let slid = 0;
+  let last = 0;
+  Object.defineProperty(seen, "offsetTop", {
+    configurable: true,
+    get: () => slid,
+  });
+  const slide = (to: number) => {
+    slid = Math.max(0, Math.min(to, keyboard));
+    last = window.scrollY;
+    document.documentElement.style.setProperty("--slid", `${-slid}px`);
+  };
+  let stopped: ReturnType<typeof setTimeout>;
+  window.addEventListener("scroll", () => {
+    if (keyboard > 0) {
+      slide(slid + window.scrollY - last);
+      // Told once it has stopped (WebKit bug 218465).
+      clearTimeout(stopped);
+      stopped = setTimeout(() => seen.dispatchEvent(new Event("scroll")), 100);
+    }
+  });
+  window.addEventListener("keyboard", (event) => {
+    const before = keyboard;
+    keyboard = (event as CustomEvent<number>).detail;
+    document.body.style.paddingBottom = `${keyboard}px`;
+    if (keyboard === 0) {
+      slide(0);
+    } else if (before === 0) {
+      last = window.scrollY;
+      const node = getSelection()?.focusNode;
+      const line = node instanceof Element ? node : node?.parentElement;
+      const bottom = line?.getBoundingClientRect().bottom ?? 0;
+      const hidden = Math.min(bottom, height.call(seen)) + 7 - seen.height;
+      if (hidden > 0) {
+        window.scrollBy(0, hidden);
+        slide(hidden);
+      }
+    }
+    seen.dispatchEvent(new Event("resize"));
+  });
+  // It has no mouse: none of the moves a computer makes up after a scroll.
+  for (const move of ["pointermove", "pointerover", "mousemove", "mouseover"]) {
+    window.addEventListener(
+      move,
+      (event) => {
+        if (!(event instanceof PointerEvent && event.pointerType === "touch")) {
+          event.stopImmediatePropagation();
+        }
+      },
+      true,
+    );
+  }
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync("::-webkit-scrollbar { display: none }");
+  sheet.replaceSync(`
+    /* The scroll bars of a computer, over what is at the edge, take its taps. */
+    ::-webkit-scrollbar { display: none }
+    [data-mark], [popover], dialog, aside, [role="status"] {
+      translate: 0 var(--slid, 0px);
+    }
+    header { top: var(--slid, 0px) !important }
+  `);
   document.adoptedStyleSheets = [sheet];
 }
 
@@ -222,17 +286,17 @@ export class App {
     }
   }
 
-  /** On a phone, its keyboard comes up, or goes. */
-  async keyboard(up = true) {
+  /** On a phone, its keyboard comes up, or goes; taller by `more`. */
+  async keyboard(up = true, more = 0) {
     if (this.touch) {
       const { height = 0, width = 0 } = this.page.viewportSize() ?? {};
       await this.page.evaluate(
         (taken) =>
           window.dispatchEvent(new CustomEvent("keyboard", { detail: taken })),
-        up ? keyboardOf(height, width) : 0,
+        up ? keyboardOf(height, width) + more : 0,
       );
-      // The line being written comes back in sight (caret.ts).
-      await this.page.waitForTimeout(300);
+      // The line being written comes back in sight (caret.ts), in one slide.
+      await this.page.waitForTimeout(700);
     }
   }
 
@@ -282,12 +346,11 @@ export class App {
       .poll(() =>
         target.evaluate((element) => {
           const box = element.getBoundingClientRect();
-          const seen = window.visualViewport;
-          const top = seen?.offsetTop ?? 0;
+          const shown = window.visualViewport?.height ?? window.innerHeight;
           const wide = document.documentElement;
           const out = {
-            above: top - box.top,
-            below: box.bottom - top - (seen?.height ?? 0),
+            above: -box.top,
+            below: box.bottom - shown,
             left: -box.left,
             right: box.right - wide.clientWidth,
             sideways: wide.scrollWidth - wide.clientWidth,

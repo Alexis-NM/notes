@@ -21,7 +21,8 @@ export const SCREENS = {
   laptop: mouse(1280, 720),
   /** An iPhone on its side. */
   lying: touch(852, 393),
-  phone: touch(393, 852),
+  /** An iPhone with a notch, the app on its home screen: under the hour. */
+  phone: touch(375, 768),
   /** An iPhone SE. */
   small: touch(375, 667),
   smallest: touch(320, 568),

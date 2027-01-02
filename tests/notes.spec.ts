@@ -135,11 +135,53 @@ test("offline, what is typed is kept and sent later", async ({
   await expect(app.text.getByText("Sans réseau.")).toBeVisible();
 });
 
-test.describe("put away in the middle of a save", () => {
-  // What it lets through cannot be held back here.
+test.describe("while the server has not answered", () => {
+  // What the service worker lets through cannot be held back here.
   test.use({ serviceWorkers: "block" });
 
-  test("what was typed since is not lost, nor made a copy", async ({
+  test("from note to note, the one before stays until the other is there", async ({
+    app,
+    page,
+  }) => {
+    const titles = [named("Avant"), named("Après")];
+    for (const title of titles) {
+      await app.open(`# ${title}`);
+      await app.expectSaved(`# ${title}`);
+    }
+    // What the server answers waits for a word.
+    let answer = () => {};
+    const word = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(/\/notes\/[\da-f-]{36}\?.*_rsc=/, async (route) => {
+      await word;
+      await route.continue();
+    });
+    const sidebar = page.getByRole("complementary");
+    if (app.touch) {
+      await app.press(app.menu("Afficher ou masquer les notes"));
+    }
+    const link = sidebar.getByRole("link", { name: titles[0] });
+    await app.press(link);
+    // The sidebar says at once which one is coming.
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(app.text).toContainText(titles[1]);
+    await expect(page.locator("main[aria-busy=true]:visible")).toHaveCount(0);
+    if (app.touch) {
+      // Not for ever over the page.
+      await expect(sidebar).toBeHidden();
+      await expect(app.text).toContainText(titles[1]);
+    }
+    answer();
+    await expect(app.text).toContainText(titles[0]);
+    await expect(page.locator("[data-waiting]")).toHaveCount(0);
+    // Back to where it was asked from: nothing is asked for any more.
+    await page.goBack();
+    await expect(app.text).toContainText(titles[1]);
+    await expect(page.locator("[data-waiting]")).toHaveCount(0);
+  });
+
+  test("put away in the middle of a save, nothing is lost, nor made a copy", async ({
     app,
     page,
   }) => {

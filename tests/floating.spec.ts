@@ -214,3 +214,68 @@ test("a message, over a phone's keyboard", async ({ app, page }) => {
   await app.press(undo);
   await app.expectSaved(TABLE);
 });
+
+test("the bar of words over a phone's keys comes and goes: nothing moves", async ({
+  app,
+  page,
+}) => {
+  test.skip(!app.touch, "only a phone has one");
+  // As laid out: what slides in as it opens is still on its way.
+  const placeOf = (selector: string) =>
+    page.locator(selector).evaluate((element) => {
+      const { offsetHeight: height, offsetTop: top } = element as HTMLElement;
+      return { height, page: scrollY, top };
+    });
+  for (const [note, keys] of [
+    ["", ["/"]],
+    [LONG, ["⏎", "/"]],
+  ] as const) {
+    await app.open(note);
+    await app.write();
+    await app.keyboard();
+    await app.type(...keys);
+    const list = page.getByRole("listbox");
+    await app.expectInSight(list);
+    const before = await placeOf('[role="listbox"]');
+    // As tall as it is on an iPhone, held upright or lying down.
+    const words = (page.viewportSize()?.height ?? 0) > 500 ? 45 : 27;
+    for (const more of [words, 0]) {
+      await app.keyboard(true, more);
+      expect(await placeOf('[role="listbox"]')).toEqual(before);
+      await app.expectInSight(list);
+    }
+    await app.type("⎋");
+  }
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog");
+  await app.expectInSight(dialog);
+  const before = await placeOf("dialog[open]");
+  await app.keyboard(true, 27);
+  expect(await placeOf("dialog[open]")).toEqual(before);
+  await app.expectInSight(dialog);
+});
+
+test("a link touched low on the screen: what it leads to, over the keyboard", async ({
+  app,
+  page,
+}) => {
+  test.skip(!app.touch, "only a phone has one");
+  await app.open(
+    `${Array.from({ length: 40 }, (_, i) => `- [Lien ${i + 1}](https://example.com/${i + 1}) : annuaire`).join("\n")}\n\nfin`,
+  );
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement).blur();
+    scrollTo(0, 200);
+  });
+  // The last one whole on the screen, as the keyboard is not there yet.
+  const low = (page.viewportSize()?.height ?? 0) - 70;
+  const links = await app.text.getByRole("link").all();
+  const boxes = await Promise.all(links.map((link) => link.boundingBox()));
+  const at = boxes.findLastIndex((box) => box && box.y + box.height < low);
+  await links[at].tap();
+  await app.keyboard();
+  const change = page.getByRole("button", { name: "Modifier" });
+  await app.expectInSight(change.locator(".."));
+  await app.expectInSight(links[at]);
+  await app.expectClearOfCursor(change.locator(".."));
+});
