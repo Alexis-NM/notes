@@ -118,6 +118,8 @@ export function Workspace({
   ]);
   const [, startTransition] = useTransition();
   const [drawer, setDrawer] = useState(false);
+  /** The drawer was opened since the last page asked for: it stays. */
+  const reopened = useRef(false);
   // The note asked for: the sidebar points at it before it is there.
   const [opening, setOpening] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
@@ -153,6 +155,7 @@ export function Workspace({
   const goTo = useCallback(
     (path: string) => {
       const [to] = path.split("?");
+      reopened.current = false;
       if (to === location.pathname) {
         setDrawer(false);
       } else {
@@ -163,11 +166,18 @@ export function Workspace({
     [router],
   );
 
+  /** Away from the page asked for from it. */
+  const makeWay = useCallback(() => {
+    if (!reopened.current) {
+      setDrawer(false);
+    }
+  }, []);
+
   // The page has come: the drawer slides away from it, not from the one before.
   const arrive = useCallback(() => {
-    setDrawer(false);
+    makeWay();
     setOpening(null);
-  }, []);
+  }, [makeWay]);
 
   const newNote = useCallback(
     (place: Place = here.current) =>
@@ -180,12 +190,13 @@ export function Workspace({
     if (!opening) {
       return;
     }
-    const timer = setTimeout(() => setDrawer(false), PATIENCE);
+    const timer = setTimeout(makeWay, PATIENCE);
     return () => clearTimeout(timer);
-  }, [opening]);
+  }, [makeWay, opening]);
 
   const toggleSidebar = useCallback(() => {
     if (!matchMedia(WIDE).matches) {
+      reopened.current = true;
       setDrawer((open) => !open);
       return;
     }
