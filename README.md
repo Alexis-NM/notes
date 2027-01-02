@@ -45,6 +45,7 @@ essai.
 | `bun fix` | Corrige ce qui peut l'être automatiquement |
 | `bun run test` | Tests de `lib/` (logique pure) |
 | `bun run test:db` | Tests des requêtes SQL, contre la base locale seulement |
+| `bun run test:ui` | Essais dans les navigateurs, sur le dernier `bun run build` (voir « Branches ») |
 | `bun run migrate` | Applique les migrations SQL en attente |
 | `pbpaste \| bun run --silent hash-password` | Empreinte du mot de passe copié, pour `SITE_PASSWORD_HASH` |
 | `bun run generate-icons` | Redessine les icônes de la PWA |
@@ -218,9 +219,12 @@ colonnes. Un clic propose monter, descendre, dupliquer, supprimer.
 les poignées du bord insèrent, déplacent, alignent ou suppriment celles qu'on
 survole. Entrée descend d'une cellule.
 
-**En PDF.** « Exporter en PDF », dans le menu ⋯, ouvre l'impression du navigateur :
-la note seule, de jour, pages numérotées, à enregistrer en PDF. Le fichier
-s'appelle « Notes », comme l'onglet (voir « Sécurité »).
+**En PDF.** « Exporter en PDF », dans le menu ⋯, fait un fichier nommé d'après la
+note : la note seule, de jour, pages numérotées, sans adresse ni date. Un téléphone
+ouvre sa feuille de partage, un ordinateur le télécharge. C'est l'app qui l'écrit
+(`lib/pdf/`, `components/pdf.ts`), sur l'appareil : imprimé par Safari, il porterait
+au pied l'adresse de la note. Le texte y reste du texte, qu'on cherche et qu'on
+copie, emojis compris.
 
 **Depuis Notion.** Réglages → « Importer de Notion », sur un ordinateur : choisir le
 dossier d'un export HTML décompressé. Ses pages deviennent des notes, dans un dossier
@@ -241,7 +245,7 @@ ne touche pas à une note changée depuis.
 | Entrée, ⇧Entrée dans un tableau | Cellule du dessous (une ligne de plus après la dernière), du dessus |
 | ⌥⇧↑, ⌥⇧↓ | Monter ou descendre la ligne |
 | ⌥F10 dans un tableau | Aller à ses outils ; Échap revient au texte |
-| ⌫ en début de ligne | Un titre redevient texte, un élément sort de sa liste ; une seconde fois, la ligne rejoint celle du dessus ; au début d'une colonne, elle rejoint la précédente |
+| ⌫ en début de ligne | Un titre ou un bloc de code redevient texte, un élément sort de sa liste ; une seconde fois, la ligne rejoint celle du dessus ; au début d'une colonne, elle rejoint la précédente |
 | Entrée trois fois | Sortir d'un bloc de code |
 | ⌘⌥N | Nouvelle note, au même endroit que celle ouverte |
 | ⌘\ | Afficher ou masquer la barre latérale |
@@ -254,7 +258,22 @@ fusion en avance rapide : `git merge --ff-only dev`.
 
 À chaque envoi, GitHub refait les contrôles (`.github/workflows/checks.yml`) :
 lint, tests et compilation d'un côté ; de l'autre, toutes les migrations sur une
-base vide, puis les tests des requêtes.
+base vide, puis les tests des requêtes ; enfin les essais dans les navigateurs.
+
+Ces essais (`tests/`, avec Playwright) se servent de l'app comme on s'en sert :
+taper, coller, ranger, exporter, ouvrir chaque menu, sur dix écrans, de l'iPhone SE
+au grand écran, téléphone couché et clavier ouvert compris, dans les moteurs de
+Safari et de Chrome. La première fois, `bunx playwright install webkit chromium` ;
+puis, la base locale lancée :
+
+```sh
+bun run build && bun run test:ui                          # tout, environ trois minutes
+bun run test:ui typing --project="phone (webkit)"         # un fichier, un écran
+```
+
+Ils ont leur base à eux, à côté de celle de développement, vidée au début et retirée
+à la fin, et un mot de passe tiré au sort à chaque fois. Le clavier d'un téléphone y
+est imité (`tests/app.ts`) : rien ne remplace un essai sur un vrai iPhone.
 
 ## Licence
 
