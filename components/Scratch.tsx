@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { DayNight } from "./DayNight";
-import { copyMarkdown, downloadMarkdown, printNote } from "./download";
+import {
+  copyMarkdown,
+  downloadMarkdown,
+  exportPdf,
+  readyPdf,
+} from "./download";
 import { Editor, type EditorHandle } from "./editor/Editor";
 import { Label } from "./Label";
 import { Menu, MenuItem, MenuLink, MenuSeparator } from "./Menu";
@@ -106,7 +111,7 @@ export function Scratch() {
           <span className={styles.domain}>.ondes.dev</span>
         </span>
         <div className={styles.tools}>
-          <Menu icon="more" label="Menu de la note">
+          <Menu icon="more" label="Menu de la note" onToggle={readyPdf}>
             <MenuItem
               icon="copy"
               onSelect={() =>
@@ -128,11 +133,11 @@ export function Scratch() {
               Télécharger (.md)
             </MenuItem>
             <MenuItem
-              icon="print"
+              icon="page"
               onSelect={() =>
-                withText(async () => {
-                  if (!(await printNote())) {
-                    showToast("Ce navigateur n'a pas pu imprimer la note.");
+                withText(async (markdown) => {
+                  if (!(await exportPdf(markdown))) {
+                    showToast("Le PDF n'a pas pu être fait.");
                   }
                 })
               }

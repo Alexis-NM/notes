@@ -396,8 +396,8 @@ export function excerptOf(content: string): string {
 /** The longest search query the server accepts. */
 export const QUERY_MAX = 100;
 
-/** The name of a downloaded note: its title, plain and short, then `.md`. */
-export function fileName(title: string): string {
+/** The name of a downloaded note: its title, plain and short. */
+export function fileName(title: string, kind: "md" | "pdf" = "md"): string {
   const base = title
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
@@ -407,7 +407,7 @@ export function fileName(title: string): string {
     .toLowerCase()
     .slice(0, 60)
     .replace(/-$/, "");
-  return `${base || "note"}.md`;
+  return `${base || "note"}.${kind}`;
 }
 
 /**

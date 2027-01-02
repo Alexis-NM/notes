@@ -260,6 +260,7 @@ describe("fileName", () => {
     expect(fileName("Liste de courses — été 2026 !")).toBe(
       "liste-de-courses-ete-2026.md",
     );
+    expect(fileName("Été", "pdf")).toBe("ete.pdf");
     expect(fileName("")).toBe("note.md");
     expect(fileName("***")).toBe("note.md");
     expect(fileName("a".repeat(80))).toBe(`${"a".repeat(60)}.md`);

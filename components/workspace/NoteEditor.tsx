@@ -17,7 +17,8 @@ import { restoreNote, saveNote } from "@/app/notes/actions";
 import {
   copyMarkdown,
   downloadMarkdown,
-  printNote,
+  exportPdf,
+  readyPdf,
 } from "@/components/download";
 import { Editor, type EditorHandle } from "@/components/editor/Editor";
 import { Menu, MenuItem, MenuSeparator } from "@/components/Menu";
@@ -296,14 +297,6 @@ export function NoteEditor({ note }: { note: Note }) {
     }
   };
 
-  const print = async () => {
-    if (!(await printNote())) {
-      toast(
-        "L'app installée ne peut pas imprimer ici. Ouvrez la note dans Safari pour en faire un PDF.",
-      );
-    }
-  };
-
   const withText = (run: (markdown: string) => void) => {
     const markdown = editor.current?.markdown() ?? "";
     if (markdown) {
@@ -323,7 +316,7 @@ export function NoteEditor({ note }: { note: Note }) {
         }
       >
         <SaveStatus edited={edited} offline={offline} status={status} />
-        <Menu icon="more" label="Menu de la note">
+        <Menu icon="more" label="Menu de la note" onToggle={readyPdf}>
           <MenuItem icon="compose" onSelect={() => newNote(place)}>
             Nouvelle note
           </MenuItem>
@@ -359,7 +352,16 @@ export function NoteEditor({ note }: { note: Note }) {
           <MenuItem icon="download" onSelect={() => withText(downloadMarkdown)}>
             Télécharger (.md)
           </MenuItem>
-          <MenuItem icon="print" onSelect={() => withText(print)}>
+          <MenuItem
+            icon="page"
+            onSelect={() =>
+              withText(async (markdown) => {
+                if (!(await exportPdf(markdown, (id) => book.titleOf(id)))) {
+                  toast("Le PDF n'a pas pu être fait.");
+                }
+              })
+            }
+          >
             Exporter en PDF
           </MenuItem>
           <MenuSeparator />
