@@ -63,7 +63,9 @@ test("what a link leads to, and its address being changed", async ({
   const field = page.getByLabel("Adresse du lien, ou nom d'une note");
   await expect(field).toBeFocused();
   await app.expectInSight(field);
-  await field.fill("longue");
+  // A name, for a note: those it may be (login.setup.ts).
+  await field.fill("une autre");
+  await app.expectInSight(page.getByRole("listbox", { name: "Notes" }));
   await field.fill("https://example.com");
   await field.press("Enter");
   await expect(app.text).toBeFocused();
@@ -113,10 +115,14 @@ for (const label of [
     await app.open(TABLE);
     await app.write("un");
     await app.keyboard();
+    const menu = page.getByRole("menu", { name: label });
     await app.press(app.menu(label));
-    await app.expectInSight(page.getByRole("menu", { name: label }));
+    await app.expectInSight(menu);
+    await app.type("⎋");
+    await expect(menu).toBeHidden();
+    await app.press(app.menu(label));
     await app.press(page.getByRole("menuitem", { name: /^Insérer/ }).last());
-    await expect(page.getByRole("menu", { name: label })).toBeHidden();
+    await expect(menu).toBeHidden();
     await expect(app.text).toBeFocused();
     await expect(app.text.locator("td, th")).toHaveCount(6);
   });
@@ -161,11 +167,7 @@ test("the sidebar, its settings, the menu of a note", async ({ app, page }) => {
   const title = `Rangée ${crypto.randomUUID().slice(0, 8)}`;
   await app.open(`# ${title}\n\ntexte`);
   await app.expectSaved(`# ${title}\n\ntexte`);
-  const sidebar = page.getByRole("complementary");
-  const drawer = (page.viewportSize()?.width ?? 0) < 1024;
-  if (drawer) {
-    await app.press(app.menu("Afficher ou masquer les notes"));
-  }
+  const sidebar = await app.sidebar();
   await app.expectInSight(sidebar);
   await app.press(app.menu("Réglages"));
   await app.expectInSight(page.getByRole("menu"));
@@ -187,9 +189,8 @@ test("the search, over a phone's keyboard", async ({ app, page }) => {
   const word = `mot${crypto.randomUUID().slice(0, 6)}`;
   await app.open(`# Cherchée\n\nUn ${word} rare.`);
   await app.expectSaved(`# Cherchée\n\nUn ${word} rare.`);
-  if ((page.viewportSize()?.width ?? 0) < 1024) {
-    await app.press(app.menu("Afficher ou masquer les notes"));
-  }
+  await app.open();
+  await app.sidebar();
   await app.press(app.menu("Rechercher"));
   await app.keyboard();
   const dialog = page.getByRole("dialog");
@@ -199,6 +200,7 @@ test("the search, over a phone's keyboard", async ({ app, page }) => {
   await app.expectInSight(found);
   await app.press(found);
   await expect(dialog).toBeHidden();
+  await expect(app.text).toContainText(word);
 });
 
 test("a message, over a phone's keyboard", async ({ app, page }) => {
@@ -211,6 +213,7 @@ test("a message, over a phone's keyboard", async ({ app, page }) => {
   await app.choose("Actions de la ligne", "Supprimer");
   const undo = page.getByRole("button", { name: "Annuler" });
   await app.expectInSight(undo);
+  await app.expectSaved(TABLE.replace("\n\nfin", ""));
   await app.press(undo);
   await app.expectSaved(TABLE);
 });

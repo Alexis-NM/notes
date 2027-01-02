@@ -4,125 +4,12 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import { asOnAPhone, keyboardOf, pressReturn } from "./iphone";
+import { HTTPS } from "./places";
 
 // The app as the tests use it: a note open, its text, its keys, what was
-// saved of it; and on a phone, its keyboard, which no browser driven from a
-// script opens.
-
-/**
- * What the keyboard takes of a screen, over its keys the bar of words and
- * the one of Safari ("OK") included.
- */
-const keyboardOf = (height: number, width: number) => {
-  if (Math.min(height, width) > 700) {
-    return height > width ? 390 : 470;
-  }
-  return height < width ? 236 : height > 700 ? 381 : 304;
-};
-
-/** In the page, before anything of it runs: what an iPhone does of it. */
-function asOnAPhone() {
-  const seen = window.visualViewport;
-  const height = Object.getOwnPropertyDescriptor(
-    VisualViewport.prototype,
-    "height",
-  )?.get;
-  if (!(seen && height)) {
-    return;
-  }
-  // The keyboard covers the page, which is told by what it leaves of it.
-  let keyboard = 0;
-  Object.defineProperty(seen, "height", {
-    configurable: true,
-    get: () => height.call(seen) - keyboard,
-  });
-  // To show the line being written, Safari slides the page under its window,
-  // what is fixed there with it; and it counts boxes from the top of what
-  // shows, not of the window (WebKit bug 306779).
-  let slid = 0;
-  let last = 0;
-  Object.defineProperty(seen, "offsetTop", {
-    configurable: true,
-    get: () => slid,
-  });
-  const slide = (to: number) => {
-    slid = Math.max(0, Math.min(to, keyboard));
-    last = window.scrollY;
-    document.documentElement.style.setProperty("--slid", `${-slid}px`);
-  };
-  let stopped: ReturnType<typeof setTimeout>;
-  window.addEventListener("scroll", () => {
-    if (keyboard > 0) {
-      slide(slid + window.scrollY - last);
-      // Told once it has stopped (WebKit bug 218465).
-      clearTimeout(stopped);
-      stopped = setTimeout(() => seen.dispatchEvent(new Event("scroll")), 100);
-    }
-  });
-  window.addEventListener("keyboard", (event) => {
-    const before = keyboard;
-    keyboard = (event as CustomEvent<number>).detail;
-    document.body.style.paddingBottom = `${keyboard}px`;
-    if (keyboard === 0) {
-      slide(0);
-    } else if (before === 0) {
-      last = window.scrollY;
-      const node = getSelection()?.focusNode;
-      const line = node instanceof Element ? node : node?.parentElement;
-      const bottom = line?.getBoundingClientRect().bottom ?? 0;
-      const hidden = Math.min(bottom, height.call(seen)) + 7 - seen.height;
-      if (hidden > 0) {
-        window.scrollBy(0, hidden);
-        slide(hidden);
-      }
-    }
-    seen.dispatchEvent(new Event("resize"));
-  });
-  // It has no mouse: none of the moves a computer makes up after a scroll.
-  for (const move of ["pointermove", "pointerover", "mousemove", "mouseover"]) {
-    window.addEventListener(
-      move,
-      (event) => {
-        if (!(event instanceof PointerEvent && event.pointerType === "touch")) {
-          event.stopImmediatePropagation();
-        }
-      },
-      true,
-    );
-  }
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(`
-    /* The scroll bars of a computer, over what is at the edge, take its taps. */
-    ::-webkit-scrollbar { display: none }
-    [data-mark], [popover], dialog, aside, [role="status"] {
-      translate: 0 var(--slid, 0px);
-    }
-    header { top: var(--slid, 0px) !important }
-  `);
-  document.adoptedStyleSheets = [sheet];
-}
-
-/**
- * The Return key of an iPhone: the key is told, then Safari splits the line
- * by itself, unless it is stopped (components/editor/safari.ts).
- */
-function pressReturn(shift: boolean) {
-  const key = (type: string) => {
-    const event = new KeyboardEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      code: "Enter",
-      key: "Enter",
-      shiftKey: shift,
-    });
-    Object.defineProperty(event, "keyCode", { get: () => 13 });
-    return document.activeElement?.dispatchEvent(event);
-  };
-  if (key("keydown")) {
-    document.execCommand(shift ? "insertLineBreak" : "insertParagraph");
-  }
-  key("keyup");
-}
+// saved of it. Whatever a test is about, an error the browser tells of fails
+// it, and so does something of the notes let out of them (App.errors).
 
 /** The keys a test names by a sign; anything else is typed as it is. */
 const KEYS: Record<string, string> = {
@@ -138,22 +25,32 @@ const KEYS: Record<string, string> = {
   "⇧⏎": "Shift+Enter",
 };
 
+const ID = /^[\da-f-]{36}$/;
+/**
+ * What may be asked for in an address, which histories and logs keep: the
+ * place of a note, never a word of it.
+ */
+const ASKED: Record<string, RegExp> = {
+  _rsc: /^[\w-]*$/,
+  folder: ID,
+  in: ID,
+  next: /^\/notes(\/[\w-]+)?$/,
+};
+
 export class App {
-  /** The note as the server last had it. */
+  /** The note as the server last said it has it. */
   saved: string | null = null;
   readonly errors: string[] = [];
+  /** Those a test brings about; and a word that an older Safari ignores. */
+  readonly expected = [/interactive-widget/];
 
   constructor(
     readonly page: Page,
     /** A touch screen: a finger, and a keyboard over the page. */
     readonly touch: boolean,
   ) {
-    // A request cut off because its page is left, or offline, is no error;
-    // nor is a word of the viewport that an older Safari does not know.
-    const cut =
-      /Load failed|Failed to fetch|Failed to load resource: net::|^\[object Event\]$|interactive-widget/;
     const tell = (error: string) => {
-      if (!cut.test(error)) {
+      if (!this.expected.some((known) => known.test(error))) {
         this.errors.push(error);
       }
     };
@@ -163,15 +60,33 @@ export class App {
         tell(message.text());
       }
     });
-    page.on("requestfinished", (request) => {
+    page.on("request", (request) => {
+      const { origin, protocol, searchParams } = new URL(request.url());
+      if (protocol === "https:" && origin !== HTTPS) {
+        tell(`Asked of another site: ${origin}`);
+      }
+      for (const [name, value] of searchParams) {
+        if (!ASKED[name]?.test(value)) {
+          tell(`In an address: ${name}=${value}`);
+        }
+      }
+    });
+    page.on("requestfinished", async (request) => {
       if (request.method() !== "POST" || !request.headers()["next-action"]) {
         return;
       }
       const content = /"content":("(?:[^"\\]|\\.)*")/.exec(
         request.postData() ?? "",
       );
-      if (content) {
-        this.saved = JSON.parse(content[1]);
+      // Sent is not saved: the server may have another version.
+      const answer =
+        content &&
+        (await request
+          .response()
+          .then((response) => response?.text())
+          .catch(() => null));
+      if (answer?.includes('"status":"saved"')) {
+        this.saved = JSON.parse(content?.[1] ?? "null");
       }
     });
   }
@@ -304,6 +219,23 @@ export class App {
     return this.page.getByRole("button", { exact: true, name: label });
   }
 
+  /** The sidebar, opened where it is a drawer. */
+  async sidebar(): Promise<Locator> {
+    const sidebar = this.page.getByRole("complementary");
+    if (!(await sidebar.isVisible())) {
+      await this.press(this.menu("Afficher ou masquer les notes"));
+      await expect(sidebar).toBeVisible();
+    }
+    return sidebar;
+  }
+
+  /** Away for long enough, then back (RefreshOnReturn.tsx). */
+  async comeBack() {
+    await this.page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await this.page.waitForTimeout(2100);
+    await this.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  }
+
   /** Opens a menu, then does what one of its lines says. */
   async choose(label: string, line: string) {
     await this.press(this.menu(label));
@@ -317,23 +249,49 @@ export class App {
     await expect.poll(() => this.saved).toBe(markdown);
   }
 
+  /** The note at this address, read again until the server has that. */
+  async expectThere(path: string, words: string) {
+    await expect(async () => {
+      await this.page.goto(path);
+      await expect(this.text).toContainText(words, { timeout: 1500 });
+    }).toPass();
+  }
+
+  /** What the cloud of the bar says of the note, in these very words. */
+  async expectState(words: string | RegExp) {
+    await expect(
+      this.page.getByRole("img", { exact: true, name: words }),
+    ).toBeVisible();
+  }
+
   /** What one types stays in sight, out from under a list. */
   async expectClearOfCursor(target: Locator) {
     await expect
       .poll(() =>
         target.evaluate((element) => {
+          // A copy: the range itself moves the cursor.
+          const range = getSelection()?.getRangeAt(0).cloneRange();
+          let cursor = range?.getBoundingClientRect();
+          const letter =
+            range?.startContainer.childNodes[range.startOffset - 1];
+          if (range && !cursor?.height && letter) {
+            // Safari says nothing of a cursor after the only letter of a line.
+            range.selectNode(letter);
+            cursor = range.getBoundingClientRect();
+          }
+          if (!cursor?.height) {
+            return "no cursor";
+          }
           const box = element.getBoundingClientRect();
-          const cursor = getSelection()?.getRangeAt(0).getBoundingClientRect();
-          return (
-            !cursor ||
+          const clear =
             box.bottom <= cursor.top + 1 ||
             box.top >= cursor.bottom - 1 ||
             box.right <= cursor.left ||
-            box.left >= cursor.right
-          );
+            box.left >= cursor.right;
+          return clear ? "clear" : "over the cursor";
         }),
       )
-      .toBe(true);
+      .toBe("clear");
   }
 
   /**
@@ -375,14 +333,34 @@ export class App {
   }
 }
 
-export const test = base.extend<{ app: App }>({
-  app: async ({ hasTouch, page }, use) => {
-    if (hasTouch) {
-      await page.addInitScript(asOnAPhone);
-    }
-    const app = new App(page, hasTouch);
-    await use(app);
-    expect(app.errors).toEqual([]);
+/** A page of the app, and at the end of the test, all it had to say. */
+async function tried(
+  page: Page,
+  hasTouch: boolean,
+  use: (app: App) => Promise<void>,
+) {
+  if (hasTouch) {
+    await page.addInitScript(asOnAPhone);
+  }
+  const app = new App(page, hasTouch);
+  await use(app);
+  expect(app.errors).toEqual([]);
+  if (!page.isClosed() && /\/notes\/[\da-f-]{36}/.test(page.url())) {
+    // Nor anything of the note in the title, kept by the history.
+    expect(await page.title()).toBe("Notes");
+  }
+}
+
+export const test = base.extend<{
+  app: App;
+  /** The same notes, open on another device. */
+  other: App;
+}>({
+  app: ({ hasTouch, page }, use) => tried(page, hasTouch, use),
+  other: async ({ browser, hasTouch }, use) => {
+    const context = await browser.newContext();
+    await tried(await context.newPage(), hasTouch, use);
+    await context.close();
   },
 });
 

@@ -31,10 +31,12 @@ const on = (
   },
 });
 
-/** What depends on the room there is: tried on every screen. */
-const ROOM = ["floating.spec.ts", "layout.spec.ts"];
-/** The rest, on one of each kind. */
+/** Everything, on one screen of each kind. */
 const ALL = ["*.spec.ts"];
+/** What depends on the room there is, on those with the least. */
+const ROOM = ["floating.spec.ts", "layout.spec.ts"];
+/** With more room than others, only what the page makes of it. */
+const PAGE = ["layout.spec.ts"];
 
 export default defineConfig({
   expect: { timeout: 7000 },
@@ -44,19 +46,29 @@ export default defineConfig({
   projects: [
     {
       name: "login",
+      teardown: "logout",
       testMatch: "login.setup.ts",
       use: { ...SCREENS.laptop, browserName: "webkit" },
+    },
+    {
+      name: "logout",
+      testMatch: "logout.teardown.ts",
+      use: {
+        ...SCREENS.phone,
+        browserName: "webkit",
+        storageState: SESSION_FILE,
+      },
     },
     on("phone", "webkit", ALL),
     on("desktop", "chromium", ALL),
     on("laptop", "webkit", [...ROOM, "typing.spec.ts"]),
     on("smallest", "webkit", ROOM),
     on("small", "webkit", ROOM),
-    on("large", "webkit", ROOM),
+    on("large", "webkit", PAGE),
     on("lying", "webkit", ROOM),
     on("tablet", "webkit", ROOM),
     on("tabletLying", "webkit", ROOM),
-    on("wide", "chromium", ROOM),
+    on("wide", "chromium", PAGE),
   ],
   reporter: process.env.CI ? [["github"], ["list"]] : [["line"]],
   retries: process.env.CI ? 1 : 0,
@@ -68,6 +80,8 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     locale: "fr-FR",
     screenshot: "only-on-failure",
+    // What led to a failure, seen step by step (`bunx playwright show-trace`).
+    trace: process.env.CI ? "on-first-retry" : "off",
   },
   webServer: {
     command: "bun tests/server.ts",

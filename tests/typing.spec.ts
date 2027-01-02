@@ -2,6 +2,11 @@ import { expect, test } from "./app";
 
 // What is typed is what is saved, with the keys of a computer and with those
 // of a phone: [what is tried, what is typed, the Markdown saved].
+//
+// Two things of Safari are not seen here, no script bringing them about: the
+// cursor it loses after the first letter of an empty line (safariCursor,
+// components/editor/safari.ts), and its corrections. They are tried by hand
+// (README.md, "Sur un vrai iPhone").
 const TYPED: [string, string[], string][] = [
   ["a title, then text", ["# Courses", "⏎", "du pain"], "# Courses\n\ndu pain"],
   ["a smaller title", ["## Plan", "⏎", "suite"], "## Plan\n\nsuite"],

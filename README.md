@@ -44,7 +44,7 @@ essai.
 | `bun check` | Lint et format (Biome), sans rien modifier |
 | `bun fix` | Corrige ce qui peut l'être automatiquement |
 | `bun run test` | Tests de `lib/` (logique pure) |
-| `bun run test:db` | Tests des requêtes SQL, contre la base locale seulement |
+| `bun run test:db` | Tests des requêtes SQL, sur une base temporaire du serveur local |
 | `bun run test:ui` | Essais dans les navigateurs, sur le dernier `bun run build` (voir « Branches ») |
 | `bun run migrate` | Applique les migrations SQL en attente |
 | `pbpaste \| bun run --silent hash-password` | Empreinte du mot de passe copié, pour `SITE_PASSWORD_HASH` |
@@ -261,19 +261,39 @@ lint, tests et compilation d'un côté ; de l'autre, toutes les migrations sur u
 base vide, puis les tests des requêtes ; enfin les essais dans les navigateurs.
 
 Ces essais (`tests/`, avec Playwright) se servent de l'app comme on s'en sert :
-taper, coller, ranger, exporter, ouvrir chaque menu, sur dix écrans, de l'iPhone SE
-au grand écran, téléphone couché et clavier ouvert compris, dans les moteurs de
-Safari et de Chrome. La première fois, `bunx playwright install webkit chromium` ;
-puis, la base locale lancée :
+taper, coller, ranger, exporter, ouvrir chaque menu, écrire sur deux appareils à la
+fois, sur dix écrans, de l'iPhone SE au grand écran, téléphone couché et clavier
+ouvert compris, dans les moteurs de Safari et de Chrome. La première fois,
+`bunx playwright install webkit chromium` ; puis, la base locale lancée :
 
 ```sh
-bun run build && bun run test:ui                          # tout, environ trois minutes
-bun run test:ui typing --project="phone (webkit)"         # un fichier, un écran
+bun run build && bun run test:ui                          # tout, environ cinq minutes
+bun run test:ui typing.spec --project="phone (webkit)"    # un fichier, un écran
 ```
 
 Ils ont leur base à eux, à côté de celle de développement, vidée au début et retirée
-à la fin, et un mot de passe tiré au sort à chaque fois. Le clavier d'un téléphone y
-est imité (`tests/app.ts`) : rien ne remplace un essai sur un vrai iPhone.
+à la fin, et un mot de passe tiré au sort à chaque fois. Quel que soit son sujet, un
+essai échoue si le navigateur signale une erreur, si la page demande quelque chose à
+un autre site, ou si un mot d'une note passe dans une adresse ou dans le titre de
+l'onglet. Chez GitHub, ce qui a mené à un échec se revoit pas à pas : la trace est
+jointe à l'exécution (`bunx playwright show-trace`).
+
+### Sur un vrai iPhone
+
+Ce que fait un iPhone est imité (`tests/iphone.ts`), mais aucun script n'ouvre son
+clavier. Après un changement de `components/place.ts`, `components/editor/caret.ts`
+ou `components/editor/safari.ts`, à refaire à la main, l'app installée :
+
+- une note neuve : une lettre, Retour, une autre ligne ; puis un mot que le clavier
+  corrige ;
+- « / » et « [[ » dans une note vide, puis au bas d'une longue : la liste se pose une
+  fois et ne bouge plus ;
+- un lien touché en bas de l'écran : sa bulle au-dessus du clavier ;
+- une tâche cochée clavier ouvert : le curseur reste où il était ;
+- un dossier de plus quand il y en a déjà dix : son nom se voit pendant qu'on l'écrit ;
+- un lien ouvert depuis une note, puis retour, de nuit : la bande de l'heure garde la
+  couleur de la page ;
+- le téléphone tourné, tiroir ouvert puis clavier ouvert.
 
 ## Licence
 

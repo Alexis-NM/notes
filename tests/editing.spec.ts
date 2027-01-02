@@ -25,7 +25,13 @@ const CHANGED: [string, string, [string, Side], string[], string][] = [
     ["⌘b"],
     "un **mot** ici",
   ],
-  ["and no more", "un **mot** ici", ["mot", "all"], ["⌘b"], "un mot ici"],
+  [
+    "bold taken off a selection",
+    "un **mot** ici",
+    ["mot", "all"],
+    ["⌘b"],
+    "un mot ici",
+  ],
   [
     "a selection marked by typing",
     "un mot ici",
@@ -130,7 +136,13 @@ const CHANGED: [string, string, [string, Side], string[], string][] = [
     ["⌫"],
     "un\n\ndeux",
   ],
-  ["Backspace in a cell", TABLE, ["un", "before"], ["⌫"], TABLE],
+  [
+    "Backspace in a cell, then typing",
+    TABLE,
+    ["un", "before"],
+    ["⌫", "x"],
+    TABLE.replace("un", "xun"),
+  ],
   ["Backspace at a column", COLUMNS, ["deux", "before"], ["⌫"], "un\n\ndeux"],
   // Signs typed in a text already there
   ["a title from a line", "un plan", ["un", "before"], ["# "], "# un plan"],
@@ -170,11 +182,11 @@ const CHANGED: [string, string, [string, Side], string[], string][] = [
     `${TABLE}\n| x |  |`,
   ],
   [
-    "an item pushed in, then out",
+    "an item pushed in, then out, then typing",
     "- un\n- deux",
     ["deux", "before"],
-    ["→", "←"],
-    "- un\n- deux",
+    ["→", "←", "x"],
+    "- un\n- xdeux",
   ],
   [
     "an item pushed in",
