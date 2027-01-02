@@ -59,6 +59,23 @@ export function Menu({
     return () => popover?.hidePopover();
   }, []);
 
+  // React takes a row out of the page, then puts it back, to move another up
+  // the list: its menu closes without a word. Shown again before it takes its
+  // place, and before anyone sees it.
+  const shown = useRef(false);
+  useLayoutEffect(() => {
+    const popover = menu.current;
+    if (shown.current && popover && !popover.matches(":popover-open")) {
+      popover.showPopover();
+      for (const animation of popover.getAnimations()) {
+        animation.finish();
+      }
+      if (document.activeElement === document.body) {
+        popover.focus({ preventScroll: true });
+      }
+    }
+  });
+
   // Once its items are there, before it shows (Menu.module.scss): empty, its
   // size is not known.
   usePlaced(
@@ -139,6 +156,9 @@ export function Menu({
         aria-label={label}
         className={styles.menu}
         id={id}
+        onBeforeToggle={(event) => {
+          shown.current = event.newState === "open";
+        }}
         onKeyDown={navigate}
         // Pressing an item leaves the focus, and the keyboard of a phone,
         // where they are.
