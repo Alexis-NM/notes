@@ -11,6 +11,8 @@ export interface WorkspaceValue {
   /** A change to the tree: shown at once, made on the server, undone on failure. */
   change: (op: Op, action: () => Promise<void>, failure: string) => void;
   closeDrawer: () => void;
+  /** Goes to a note: the one open stays until it is there. */
+  goTo: (path: string) => void;
   /** Where the note open is: a new one goes beside it. */
   here: RefObject<Place>;
   /** Where something goes: opens the folder picker. */
@@ -19,6 +21,8 @@ export interface WorkspaceValue {
   newNote: (place?: Place) => void;
   /** After a save: the sidebar shows the new title and order at once. */
   noteSaved: (note: NoteSummary) => void;
+  /** The note asked for and not there yet. */
+  opening: string | null;
   openSearch: () => void;
   toast: ReturnType<typeof useToast>[1];
   /** Takes the message away before its time. */

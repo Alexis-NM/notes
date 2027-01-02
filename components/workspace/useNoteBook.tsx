@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef } from "react";
 import { saveNote } from "@/app/notes/actions";
 import type { NoteBook, NoteChoice } from "@/components/editor/noteBook";
@@ -34,12 +33,11 @@ export interface LiveNoteBook extends NoteBook {
  * the tree, once that has arrived, and each time it changes.
  */
 export function useNoteBook(self: string, saver: NoteSaver): LiveNoteBook {
-  const router = useRouter();
-  const { noteSaved, toast } = useWorkspace();
-  const page = useRef({ noteSaved, router, toast });
+  const { goTo, noteSaved, toast } = useWorkspace();
+  const page = useRef({ goTo, noteSaved, toast });
   useEffect(() => {
-    page.current = { noteSaved, router, toast };
-  }, [noteSaved, router, toast]);
+    page.current = { goTo, noteSaved, toast };
+  }, [goTo, noteSaved, toast]);
 
   return useMemo(() => {
     let tree: Tree | null = null;
@@ -114,7 +112,7 @@ export function useNoteBook(self: string, saver: NoteSaver): LiveNoteBook {
           window.open(notePath(id), "_blank", "noopener,noreferrer");
           return;
         }
-        const show = () => page.current.router.push(notePath(id));
+        const show = () => page.current.goTo(notePath(id));
         const creation = creating.get(id);
         if (creation) {
           void creation.then(() =>
@@ -125,9 +123,7 @@ export function useNoteBook(self: string, saver: NoteSaver): LiveNoteBook {
         }
       },
       openNew(id) {
-        page.current.router.push(
-          newNotePath(id, { folderId: null, parentId: self }),
-        );
+        page.current.goTo(newNotePath(id, { folderId: null, parentId: self }));
       },
       pathOf(id) {
         const note = tree?.notes.find((candidate) => candidate.id === id);

@@ -69,11 +69,12 @@ function Unreadable() {
 }
 
 function Folders({ tree }: { tree: Tree }) {
-  const { change, closeDrawer, newNote, openSearch } = useWorkspace();
+  const { change, closeDrawer, goTo, newNote, opening, openSearch } =
+    useWorkspace();
   const { remove, trash } = useDeletions();
   const leave = useLogOut();
   const pathname = usePathname();
-  const active = noteIdOf(pathname);
+  const active = opening ?? noteIdOf(pathname);
   const map = useMemo(() => contents(tree), [tree]);
   const counts = useMemo(() => noteCounts(tree), [tree]);
   const unfolded = useUnfolded();
@@ -157,7 +158,7 @@ function Folders({ tree }: { tree: Tree }) {
             depth={depth}
             key={held.id}
             note={held}
-            onOpen={closeDrawer}
+            onOpen={goTo}
             onTrash={() => trash(wholeNote(tree.notes, held.id))}
             open={unfolded.has(held.id)}
             pointed={pointed === held.id}

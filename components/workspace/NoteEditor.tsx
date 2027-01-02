@@ -55,8 +55,17 @@ const NO_LINKS: ReadonlySet<string> = new Set();
  */
 export function NoteEditor({ note }: { note: Note }) {
   const router = useRouter();
-  const { change, clearToast, here, live, move, newNote, noteSaved, toast } =
-    useWorkspace();
+  const {
+    change,
+    clearToast,
+    goTo,
+    here,
+    live,
+    move,
+    newNote,
+    noteSaved,
+    toast,
+  } = useWorkspace();
   const { trash: throwAway } = useDeletions();
   const page = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorHandle>(null);
@@ -245,10 +254,10 @@ export function NoteEditor({ note }: { note: Note }) {
 
   const trash = () => {
     const kept = summary();
-    throwAway([kept, ...book.inside()], () => router.push(notePath(note.id)));
+    throwAway([kept, ...book.inside()], () => goTo(notePath(note.id)));
     // On to what held it, or to a new note where it was.
     if (parentId) {
-      router.push(notePath(parentId));
+      goTo(notePath(parentId));
     } else {
       newNote(place);
     }
@@ -288,7 +297,7 @@ export function NoteEditor({ note }: { note: Note }) {
       saver.accept(theirs);
       toast("Votre version est dans une nouvelle note.", {
         label: "L'ouvrir",
-        run: () => router.push(notePath(id)),
+        run: () => goTo(notePath(id)),
       });
     } catch {
       toast("Votre version n'a pas pu être copiée.");

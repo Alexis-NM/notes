@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { saveNote } from "@/app/notes/actions";
 import { SCRATCH_KEY } from "@/components/Scratch";
@@ -28,8 +27,7 @@ const readLater = () => sessionStorage.getItem(LATER) === "1";
  * offered as a private note, once per visit.
  */
 export function ScratchImport() {
-  const router = useRouter();
-  const { noteSaved, toast } = useWorkspace();
+  const { goTo, noteSaved, toast } = useWorkspace();
   const scratch = useSyncExternalStore(subscribe, readScratch, () => "");
   const later = useSyncExternalStore(subscribe, readLater, () => true);
   const [busy, setBusy] = useState(false);
@@ -59,7 +57,7 @@ export function ScratchImport() {
         title: result.title,
         updatedAt: result.updatedAt,
       });
-      router.push(notePath(id));
+      goTo(notePath(id));
     } catch {
       toast("Le brouillon n'a pas pu être ajouté à vos notes.");
     } finally {

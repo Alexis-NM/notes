@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   fold,
@@ -11,7 +10,7 @@ import {
   UNTITLED,
 } from "@/lib/notes";
 import { pathName } from "@/lib/workspace";
-import { useTree } from "./context";
+import { useTree, useWorkspace } from "./context";
 import { Palette, type PaletteItem } from "./Palette";
 
 /** The words found, run over with the highlighter. */
@@ -44,7 +43,7 @@ export function SearchDialog({
   onClose: () => void;
   open: boolean;
 }) {
-  const router = useRouter();
+  const { goTo } = useWorkspace();
   const tree = useTree();
   const [query, setQuery] = useState("");
   // The server's answer for `query`; `failed` when it could not answer
@@ -140,7 +139,7 @@ export function SearchDialog({
       onClose={close}
       onPick={(item) => {
         close();
-        router.push(notePath(item.id));
+        goTo(notePath(item.id));
       }}
       onQuery={setQuery}
       open={open}

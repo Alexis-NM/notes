@@ -179,7 +179,7 @@ export function NoteRow({
   current: boolean;
   depth: number;
   note: NoteSummary;
-  onOpen: () => void;
+  onOpen: (path: string) => void;
   onTrash: () => void;
   open: boolean;
   /** It is the note open, or holds it out of sight. */
@@ -215,7 +215,11 @@ export function NoteRow({
           className={styles.note}
           draggable={false}
           href={notePath(note.id)}
-          onClick={onOpen}
+          // Here, not in a new tab.
+          onNavigate={(event) => {
+            event.preventDefault();
+            onOpen(notePath(note.id));
+          }}
         >
           {(icon || !children) && <span className={styles.emoji}>{icon}</span>}
           <span className={styles.name} data-untitled={!name || undefined}>

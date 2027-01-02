@@ -1,11 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   type ReactNode,
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useOptimistic,
   useRef,
@@ -18,6 +19,7 @@ import type { Unread } from "@/lib/db";
 import {
   type NoteSummary,
   newNotePath,
+  noteIdOf,
   notePath,
   type Place,
   ROOT,
@@ -42,6 +44,9 @@ let flushing = false;
 /** The sidebar is a drawer below this width (styles/_tokens.scss, lg). */
 const WIDE = "(min-width: 1024px)";
 
+/** A note that takes longer is waited for without the drawer over the page. */
+const PATIENCE = 500;
+
 /** Past the sidebar and its many rows, for the keyboard: to the page. */
 function goToPage() {
   const page = [...document.querySelectorAll("main")].find(
@@ -49,6 +54,19 @@ function goToPage() {
   );
   const text = page?.querySelector<HTMLElement>('[contenteditable="true"]');
   (text ?? page?.querySelector<HTMLElement>("a, button"))?.focus();
+}
+
+/** Tells that another page has come, before it is painted; not of the first. */
+function Arrival({ onArrive }: { onArrive: () => void }) {
+  const pathname = usePathname();
+  const last = useRef(pathname);
+  useLayoutEffect(() => {
+    if (last.current !== pathname) {
+      last.current = pathname;
+      onArrive();
+    }
+  }, [onArrive, pathname]);
+  return null;
 }
 
 type Reading = Promise<Tree | Unread>;
@@ -100,6 +118,8 @@ export function Workspace({
   ]);
   const [, startTransition] = useTransition();
   const [drawer, setDrawer] = useState(false);
+  // The note asked for: the sidebar points at it before it is there.
+  const [opening, setOpening] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [moving, setMoving] = useState<MoveTarget | null>(null);
   const here = useRef<Place>(ROOT);
@@ -130,13 +150,39 @@ export function Workspace({
     setLive((current) => new Map(current).set(note.id, note));
   }, []);
 
-  const newNote = useCallback(
-    (place: Place = here.current) => {
-      setDrawer(false);
-      router.push(newNotePath(crypto.randomUUID(), place));
+  const goTo = useCallback(
+    (path: string) => {
+      const [to] = path.split("?");
+      if (to === location.pathname) {
+        setDrawer(false);
+      } else {
+        setOpening(noteIdOf(to));
+      }
+      router.push(path);
     },
     [router],
   );
+
+  // The page has come: the drawer slides away from it, not from the one before.
+  const arrive = useCallback(() => {
+    setDrawer(false);
+    setOpening(null);
+  }, []);
+
+  const newNote = useCallback(
+    (place: Place = here.current) =>
+      goTo(newNotePath(crypto.randomUUID(), place)),
+    [goTo],
+  );
+
+  // Longer than that, one looks at the page again, which waits (.main).
+  useEffect(() => {
+    if (!opening) {
+      return;
+    }
+    const timer = setTimeout(() => setDrawer(false), PATIENCE);
+    return () => clearTimeout(timer);
+  }, [opening]);
 
   const toggleSidebar = useCallback(() => {
     if (!matchMedia(WIDE).matches) {
@@ -162,11 +208,13 @@ export function Workspace({
       change,
       clearToast,
       closeDrawer: () => setDrawer(false),
+      goTo,
       here,
       live,
       move: (target) => setMoving(target),
       newNote,
       noteSaved,
+      opening,
       openSearch: () => {
         setDrawer(false);
         setSearching(true);
@@ -179,9 +227,11 @@ export function Workspace({
     [
       change,
       clearToast,
+      goTo,
       live,
       newNote,
       noteSaved,
+      opening,
       ops,
       showToast,
       toggleSidebar,
@@ -337,11 +387,16 @@ export function Workspace({
           // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes the drawer (see the keys above).
           <div className={styles.scrim} onClick={() => setDrawer(false)} />
         )}
-        <div className={styles.main} inert={drawer}>
+        <div
+          className={styles.main}
+          data-waiting={opening ? "" : undefined}
+          inert={drawer}
+        >
           {children}
         </div>
       </div>
       <Suspense>
+        <Arrival onArrive={arrive} />
         <SearchDialog onClose={() => setSearching(false)} open={searching} />
         <MoveDialog onClose={() => setMoving(null)} target={moving} />
       </Suspense>

@@ -103,6 +103,13 @@
   min-width: 0;
   min-height: 100dvh;
 
+  // The note before the one asked for, when that one takes its time
+  // (Workspace.tsx, PATIENCE).
+  &[data-waiting] {
+    opacity: 0.35;
+    transition: opacity 240ms ease 500ms;
+  }
+
   @media print {
     display: block;
     min-height: 0;

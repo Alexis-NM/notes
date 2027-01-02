@@ -1,30 +1,20 @@
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
-import { NoteSkeleton } from "@/components/workspace/NoteEditor";
 import { NoteHolder } from "@/components/workspace/NoteHolder";
 import { noteById, orUnread } from "@/lib/db";
 import { isId, type Place } from "@/lib/notes";
+
+/** One waits for a note, the one before still there (app/notes/layout.tsx). */
+export const instant = false;
 
 /**
  * A note. One that does not exist yet is a new one, at this address: its
  * first letter creates it (`?folder=` places it in a folder, `?in=` in
  * another note).
  */
-export default function NotePage({
+export default async function NotePage({
   params,
   searchParams,
 }: PageProps<"/notes/[id]">) {
-  return (
-    <Suspense fallback={<NoteSkeleton />}>
-      <NoteLoader params={params} searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-async function NoteLoader({
-  params,
-  searchParams,
-}: Pick<PageProps<"/notes/[id]">, "params" | "searchParams">) {
   const { id } = await params;
   if (!isId(id)) {
     notFound();
