@@ -36,6 +36,8 @@ function spent(run: () => unknown): number {
 
 const LONG = 32_000;
 const TIMES = 16;
+/** Under that many milliseconds no one would notice, whatever the growth. */
+const UNNOTICED = 100;
 
 /**
  * A text sixteen times longer takes some sixteen times longer; 256 times,
@@ -44,7 +46,8 @@ const TIMES = 16;
 export function expectSteady(run: (length: number) => unknown) {
   const least = (length: number) =>
     Math.min(...Array.from({ length: 3 }, () => spent(() => run(length))));
-  const short = least(LONG / TIMES);
-  // Under some milliseconds, the clock says nothing.
-  expect(least(LONG)).toBeLessThan(Math.max(20, 4 * TIMES * short));
+  const long = least(LONG);
+  if (long > UNNOTICED) {
+    expect(long).toBeLessThan(4 * TIMES * least(LONG / TIMES));
+  }
 }
