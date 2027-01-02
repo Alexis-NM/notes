@@ -27,7 +27,28 @@ export type Save = (request: SaveRequest) => Promise<SaveResult>;
 /** A note's text not yet on the server, and the version it was made from. */
 export interface Draft extends Place {
   content: string;
+  /**
+   * What was sent before it and not answered (markOf): the note may hold
+   * that by now, from here and not from another device.
+   */
+  sent?: string[];
   version: number;
+}
+
+/** A text in short, to know it again. */
+export function markOf(text: string): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 2_654_435_761);
+    b = Math.imul(b ^ code, 1_597_334_677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2_246_822_507) ^ (b >>> 13);
+  b = Math.imul(b ^ (b >>> 16), 3_266_489_909) ^ (a >>> 13);
+  return [text.length, a >>> 0, b >>> 0]
+    .map((part) => part.toString(36))
+    .join("-");
 }
 
 export interface DraftStore {
@@ -104,6 +125,12 @@ export class NoteSaver {
   private saved: string;
   /** Being sent: what the server will hold if it says yes. */
   private sending: string | null = null;
+  /**
+   * Sent since its last answer (markOf): the one under way, and those whose
+   * answer was lost, a phone put away in the middle of a save. The server may
+   * hold any of them.
+   */
+  private unanswered: string[] = [];
   /** The save under way, and the one it calls for: awaited by flush(). */
   private running: Promise<void> | null = null;
   private timer: unknown = null;
@@ -242,6 +269,7 @@ export class NoteSaver {
       this.options.drafts.set(this.options.id, {
         ...this.options.place,
         content,
+        ...(this.unanswered.length > 0 && { sent: this.unanswered }),
         version: this.version,
       });
     }
@@ -257,6 +285,10 @@ export class NoteSaver {
 
   private async send(content: string) {
     this.sending = content;
+    const mark = markOf(content);
+    if (!this.unanswered.includes(mark)) {
+      this.unanswered = [...this.unanswered, mark];
+    }
     this.setStatus("saving");
     let result: SaveResult;
     try {
@@ -282,6 +314,8 @@ export class NoteSaver {
     }
     this.sending = null;
     this.retry = 0;
+    const sent = this.unanswered;
+    this.unanswered = [];
     switch (result.status) {
       case "saved": {
         const created = this.version === 0;
@@ -307,6 +341,14 @@ export class NoteSaver {
           // it says a little later.
           this.setStatus("pending");
           this.schedule(PAUSE);
+          return;
+        }
+        if (sent.includes(markOf(result.content))) {
+          // Its own text, from a save whose answer was lost: what was typed
+          // since follows from it.
+          this.version = result.version;
+          this.saved = result.content;
+          this.again = true;
           return;
         }
         this.theirs = {
@@ -342,6 +384,7 @@ export class NoteSaver {
       // it would come back as a conflict at the next visit.
       this.options.drafts.set(this.options.id, {
         ...draft,
+        sent: undefined,
         version: this.version,
       });
     }
@@ -362,9 +405,14 @@ export class NoteSaver {
     if (theirs.version <= this.version || this.closed || this.stopped) {
       return "ignore";
     }
-    if (theirs.content === this.sending || theirs.content === this.saved) {
-      // This editor's own save, read back before it answered.
+    if (
+      theirs.content === this.saved ||
+      this.unanswered.includes(markOf(theirs.content))
+    ) {
+      // This editor's own save, read back before it answered, or whose
+      // answer was lost.
       this.version = theirs.version;
+      this.saved = theirs.content;
       return "ignore";
     }
     // Told by what was typed, not by comparing the texts: a link to a note
@@ -450,7 +498,11 @@ export function fateOf(
     // It reached the server, whose answer did not come back.
     return "forget";
   }
-  if (draft.version === note.version) {
+  if (
+    draft.version === note.version ||
+    // Made from what the note holds, sent from here just before it.
+    draft.sent?.includes(markOf(note.content))
+  ) {
     return "take";
   }
   return draft.version < note.version ? "copy" : "wait";
@@ -489,8 +541,16 @@ export async function flushDrafts(options: {
       continue;
     }
     sending.add(id);
+    const { sent = [], ...text } = draft;
     try {
-      const result = await save({ id, ...draft });
+      let result = await save({ id, ...text });
+      if (
+        result.status === "conflict" &&
+        sent.includes(markOf(result.content))
+      ) {
+        // The note holds what was sent from here just before it.
+        result = await save({ id, ...text, version: result.version });
+      }
       if (
         result.status === "saved" ||
         (result.status === "conflict" && result.content === draft.content)
@@ -531,12 +591,16 @@ function draftOf(value: unknown): Draft | null {
     content,
     folderId,
     parentId = null,
+    sent,
     version,
   } = value as Record<string, unknown>;
   const place = { folderId, parentId };
+  const marks = Array.isArray(sent)
+    ? sent.filter((mark) => typeof mark === "string")
+    : [];
   // Of any length: a text too long for the server is only here.
   return typeof content === "string" && isVersion(version) && isPlace(place)
-    ? { ...place, content, version }
+    ? { ...place, content, ...(marks.length > 0 && { sent: marks }), version }
     : null;
 }
 

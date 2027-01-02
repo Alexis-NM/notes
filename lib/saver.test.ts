@@ -7,6 +7,7 @@ import {
   type DraftStore,
   fateOf,
   flushDrafts,
+  markOf,
   NoteSaver,
   type SaveRequest,
   type SaverOptions,
@@ -58,10 +59,54 @@ function fakeServer(initial?: { content: string; version: number }) {
   >();
   const requests: SaveRequest[] = [];
   let offline = false;
+  let unheard = false;
   let clock = 1000;
+  const answer = (request: SaveRequest): SaveResult => {
+    clock++;
+    const note = notes.get(request.id);
+    if (!note) {
+      if (request.version !== 0) {
+        return { status: "missing" };
+      }
+      notes.set(request.id, {
+        content: request.content,
+        trashed: false,
+        version: 1,
+      });
+      return {
+        status: "saved",
+        title: request.content,
+        updatedAt: clock,
+        version: 1,
+      };
+    }
+    if (note.trashed) {
+      return { status: "trashed" };
+    }
+    if (note.version !== request.version) {
+      return {
+        content: note.content,
+        status: "conflict",
+        updatedAt: clock,
+        version: note.version,
+      };
+    }
+    note.content = request.content;
+    note.version++;
+    return {
+      status: "saved",
+      title: request.content,
+      updatedAt: clock,
+      version: note.version,
+    };
+  };
   return {
     notes,
     requests,
+    /** It does what it is asked, and its answer never arrives. */
+    setUnheard: (value: boolean) => {
+      unheard = value;
+    },
     setOffline: (value: boolean) => {
       offline = value;
     },
@@ -76,43 +121,11 @@ function fakeServer(initial?: { content: string; version: number }) {
       if (offline) {
         throw new TypeError("Failed to fetch");
       }
-      clock++;
-      const note = notes.get(request.id);
-      if (!note) {
-        if (request.version !== 0) {
-          return { status: "missing" };
-        }
-        notes.set(request.id, {
-          content: request.content,
-          trashed: false,
-          version: 1,
-        });
-        return {
-          status: "saved",
-          title: request.content,
-          updatedAt: clock,
-          version: 1,
-        };
+      const result = answer(request);
+      if (unheard) {
+        throw new TypeError("Load failed");
       }
-      if (note.trashed) {
-        return { status: "trashed" };
-      }
-      if (note.version !== request.version) {
-        return {
-          content: note.content,
-          status: "conflict",
-          updatedAt: clock,
-          version: note.version,
-        };
-      }
-      note.content = request.content;
-      note.version++;
-      return {
-        status: "saved",
-        title: request.content,
-        updatedAt: clock,
-        version: note.version,
-      };
+      return result;
     },
   };
 }
@@ -717,5 +730,106 @@ describe("a draft left by an earlier visit", () => {
     expect(await flushDrafts(options)).toEqual({ created: 0, saved: 0 });
     expect(requests).toHaveLength(0);
     expect(drafts.get(ID)).toEqual(long);
+  });
+});
+
+describe("a save whose answer is lost (a phone put away in the middle)", () => {
+  test("is known as its own: no conflict with what was typed since", async () => {
+    const { clock, drafts, events, saver, server, type } = setup();
+    server.setUnheard(true);
+    type("un");
+    await clock.run();
+    expect(saver.status).toBe("retrying");
+    expect(server.notes.get(ID)).toMatchObject({ content: "un", version: 1 });
+    type("un deux");
+    await clock.run();
+    type("un deux trois");
+    server.setUnheard(false);
+    await clock.run();
+    await settle();
+    expect(events).toEqual(["saved"]);
+    expect(saver.status).toBe("saved");
+    expect(server.notes.get(ID)?.content).toBe("un deux trois");
+    expect(drafts.map.size).toBe(0);
+  });
+
+  test("is known as its own when the note is read again first", async () => {
+    const { clock, events, saver, server, type } = setup();
+    server.setUnheard(true);
+    type("un");
+    await clock.run();
+    type("un deux");
+    server.setUnheard(false);
+    const shown = saver.receive({ content: "un", updatedAt: 1, version: 1 });
+    expect(shown).toBe("ignore");
+    await clock.run();
+    await settle();
+    expect(events).toEqual(["saved"]);
+    expect(server.notes.get(ID)).toMatchObject({
+      content: "un deux",
+      version: 2,
+    });
+  });
+
+  test("still tells the change of another device", async () => {
+    const { clock, events, saver, server, type } = setup();
+    server.setUnheard(true);
+    type("un");
+    await clock.run();
+    server.setUnheard(false);
+    await server.save({ ...ROOT, content: "ailleurs", id: ID, version: 1 });
+    type("un deux");
+    await clock.run();
+    await settle();
+    expect(events).toEqual(["conflict"]);
+    expect(saver.conflict?.content).toBe("ailleurs");
+  });
+
+  test("leaves a draft that follows from it at the next visit", async () => {
+    const { clock, drafts, saver, server, type } = setup();
+    server.setUnheard(true);
+    type("un");
+    void clock.run();
+    type("un deux");
+    // The page goes away while the first save is under way.
+    void saver.flush();
+    const draft = drafts.get(ID);
+    expect(draft).toMatchObject({ content: "un deux", version: 0 });
+    await settle();
+    await settle();
+    server.setUnheard(false);
+    saver.dispose();
+
+    const held = { content: "un", version: 1 };
+    expect(server.notes.get(ID)).toMatchObject(held);
+    expect(draft && fateOf(draft, held, "un")).toBe("take");
+    const other = { content: "ailleurs", version: 1 };
+    expect(draft && fateOf(draft, other, "ailleurs")).toBe("copy");
+
+    // Or, if the note is not opened, sent back without a copy.
+    const left = memoryDrafts();
+    if (draft) {
+      left.set(ID, draft);
+    }
+    const sent = await flushDrafts({
+      drafts: left,
+      newId: () => crypto.randomUUID(),
+      open: () => false,
+      save: (request) => server.save(request),
+    });
+    expect(sent).toEqual({ created: 0, saved: 1 });
+    expect(server.notes.size).toBe(1);
+    expect(server.notes.get(ID)).toMatchObject({
+      content: "un deux",
+      version: 2,
+    });
+    expect(server.requests.at(-1)).not.toHaveProperty("sent");
+  });
+
+  test("its text is known again by a short mark", () => {
+    const texts = Array.from({ length: 3000 }, (_, i) => `note ${i}`);
+    const marks = new Set([...texts, "", "a", "b", "ab", "ba"].map(markOf));
+    expect(marks.size).toBe(3005);
+    expect(markOf("été 🍞")).toBe(markOf("été 🍞"));
   });
 });
