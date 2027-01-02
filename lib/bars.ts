@@ -74,6 +74,26 @@ export function colorBars(fade = 0) {
   frame = requestAnimationFrame(step);
 }
 
+/** A shade away from a color: no eye tells them apart. */
+export const shadeOf = (color: string) => between(color, "#808080", 0.01);
+
+/** The time for a color to be heard, before another. */
+const HEARD = 120;
+
+/**
+ * Says the color again. Coming back to the app on an iPhone, from a site
+ * opened in a note say, the band has the color it was installed with, and
+ * only hears of another one: a shade away, then the right one.
+ */
+export function colorBarsAgain() {
+  const meta = tag();
+  if (/^#[\da-f]{6}$/.test(meta.content)) {
+    cancelAnimationFrame(frame);
+    meta.content = shadeOf(meta.content);
+  }
+  setTimeout(colorBars, HEARD);
+}
+
 /** While a dialog covers the page. Returns how to lift the veil. */
 export function veilBars(): () => void {
   veiled = true;

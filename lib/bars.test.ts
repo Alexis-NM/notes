@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { between, THEME_COLORS, VEILED_COLORS } from "./bars";
+import { between, shadeOf, THEME_COLORS, VEILED_COLORS } from "./bars";
 
 const styles = await Bun.file(
   new URL("../styles/globals.scss", import.meta.url),
@@ -31,6 +31,21 @@ describe("the browser's bars", () => {
       expect(
         between(THEME_COLORS[theme], `#${ink}${ink}${ink}`, Number(veil)),
       ).toBe(VEILED_COLORS[theme]);
+    }
+  });
+
+  test("are told a color again by way of another, which no one sees", () => {
+    const { dark, light } = THEME_COLORS;
+    for (const color of [
+      dark,
+      light,
+      VEILED_COLORS.dark,
+      VEILED_COLORS.light,
+    ]) {
+      const shade = shadeOf(color);
+      expect(shade).not.toBe(color);
+      const grey = (hex: string) => Number.parseInt(hex.slice(1, 3), 16);
+      expect(Math.abs(grey(shade) - grey(color))).toBeLessThanOrEqual(2);
     }
   });
 

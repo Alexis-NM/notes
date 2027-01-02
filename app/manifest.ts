@@ -18,7 +18,8 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     display: "standalone",
     background_color: THEME_COLORS.light,
-    theme_color: THEME_COLORS.light,
+    // No theme_color: an iPhone keeps it from the installation, and goes back
+    // to it, white over a page at night (lib/bars.ts says it instead).
     // Right-click on the installed app's icon, on a computer.
     shortcuts: [
       { name: "Nouvelle note", url: "/notes" },
