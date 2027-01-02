@@ -3,7 +3,7 @@
 
 import { baseKeymap } from "prosemirror-commands";
 import { gapCursor } from "prosemirror-gapcursor";
-import { history } from "prosemirror-history";
+import { history, isHistoryTransaction } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import type { Node } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
@@ -15,6 +15,7 @@ import { heldUnit, placeholder, titleIcon, vacantColumns } from "./decorations";
 import { keys } from "./keys";
 import { clicks } from "./links";
 import type { NoteBook } from "./noteBook";
+import { returnKey, safariCursor } from "./safari";
 import { markdownShortcuts, markSelection } from "./shortcuts";
 import { closedSuggestion } from "./suggestions";
 
@@ -31,15 +32,41 @@ export function documentOf(markdown: string): Node {
 /** Transactions that bring the server's text, not something typed. */
 export const REMOTE = "remote";
 
-/** After a table, a block of code, columns or a rule at the end: a paragraph to type in. */
+/** The last block of a note, if it is an empty line after one that needs it. */
+function lineAtTheEnd(doc: Node): Node | null {
+  const last = doc.lastChild;
+  return last?.type === nodes.paragraph &&
+    last.content.size === 0 &&
+    doc.childCount > 1 &&
+    needsParagraphAfter(doc.child(doc.childCount - 2))
+    ? last
+    : null;
+}
+
+/**
+ * After a table, a block of code, columns or a rule at the end: a paragraph
+ * to type in. It goes with what called for it: undone with it, or taken
+ * away when that is erased, or made text again, if nothing was typed there.
+ */
 const paragraphAtTheEnd = new Plugin({
-  appendTransaction(_transactions, _old, state) {
-    if (!needsParagraphAfter(state.doc.lastChild)) {
-      return null;
+  appendTransaction(transactions, old, state) {
+    const { doc, selection, tr } = state;
+    if (needsParagraphAfter(doc.lastChild)) {
+      return tr.insert(doc.content.size, nodes.paragraph.create());
     }
-    return state.tr
-      .insert(state.doc.content.size, nodes.paragraph.create())
-      .setMeta("addToHistory", false);
+    const line = lineAtTheEnd(old.doc);
+    const typed = transactions.every(
+      (made) => !(isHistoryTransaction(made) || made.getMeta(REMOTE)),
+    );
+    const from = doc.content.size - 2;
+    return typed &&
+      line !== null &&
+      doc.lastChild === line &&
+      doc.childCount > 1 &&
+      !lineAtTheEnd(doc) &&
+      selection.to <= from
+      ? tr.delete(from, doc.content.size)
+      : null;
   },
 });
 
@@ -58,6 +85,7 @@ export function plugins(options: {
         handleKeyDown: (_view, event) => options.onSuggestionKey(event),
       },
     }),
+    returnKey(),
     closedSuggestion,
     markSelection,
     markdownShortcuts,
@@ -74,5 +102,6 @@ export function plugins(options: {
     heldUnit,
     vacantColumns,
     paragraphAtTheEnd,
+    safariCursor,
   ];
 }

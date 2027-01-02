@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { LineBlock } from "../blocks";
-import { chooseBlock, insertHardBreak, resetBlockAtStart } from "./lines";
+import { chooseBlock, insertHardBreak, textFromHeading } from "./lines";
 import { atCursor, find, markdownOf, press, stateOf } from "./testing";
 
 /** The block chosen for the line where "/x" is typed. */
@@ -55,10 +55,10 @@ describe("a block chosen after a slash", () => {
 describe("the keys of a line", () => {
   test("Backspace at the start of a title makes it text again", () => {
     const state = stateOf("## Plan", { before: "Plan" });
-    const after = press(state, resetBlockAtStart);
+    const after = press(state, textFromHeading);
     expect(after && markdownOf(after)).toBe("Plan");
     const text = stateOf("Plan", { before: "Plan" });
-    expect(press(text, resetBlockAtStart)).toBeNull();
+    expect(press(text, textFromHeading)).toBeNull();
   });
 
   test("Shift-Enter breaks the line, and starts another after a title", () => {

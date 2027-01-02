@@ -202,21 +202,15 @@ export function chooseBlock(
   return tr.scrollIntoView();
 }
 
-/** Backspace at the start of a heading, or of an empty block of code: back to text. */
-export const resetBlockAtStart: Command = (state, dispatch) => {
+/** Backspace at the start of a heading: back to text. */
+export const textFromHeading: Command = (state, dispatch) => {
   const { $head, empty } = state.selection;
-  const { parent } = $head;
-  if (
-    !empty ||
-    $head.parentOffset !== 0 ||
-    !(
-      parent.type === nodes.heading ||
-      (parent.type === nodes.code_block && parent.content.size === 0)
-    )
-  ) {
-    return false;
-  }
-  return setBlockType(nodes.paragraph)(state, dispatch);
+  return (
+    empty &&
+    $head.parentOffset === 0 &&
+    $head.parent.type === nodes.heading &&
+    setBlockType(nodes.paragraph)(state, dispatch)
+  );
 };
 
 /** A line break; not in a heading, one line in Markdown: a new line. */

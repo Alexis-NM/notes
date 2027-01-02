@@ -19,9 +19,10 @@ import {
   indentCode,
   leaveCodeOnBlankLines,
   outdentCode,
+  textFromCode,
 } from "@/lib/doc/code";
 import { crossColumns, leaveColumn } from "@/lib/doc/columns";
-import { insertHardBreak, resetBlockAtStart } from "@/lib/doc/lines";
+import { insertHardBreak, textFromHeading } from "@/lib/doc/lines";
 import {
   joinListAbove,
   liftItemAtStart,
@@ -89,7 +90,8 @@ export function keys(
     Backspace: chainCommands(
       undoInputRule,
       eraseTable,
-      resetBlockAtStart,
+      textFromHeading,
+      textFromCode,
       liftItemAtStart,
       joinListAbove,
       leaveColumn,

@@ -104,15 +104,18 @@ const headingRule = new InputRule(
   },
 );
 
-/** `---` alone on a line: a rule, and a paragraph after it. */
+/**
+ * `---` alone on a line: a rule, and a paragraph after it. An iPhone makes a
+ * long dash of the first two.
+ */
 const ruleRule = new InputRule(
-  /^(?:---|___|\*\*\*)$/,
-  (state, _match, start) => {
+  /^(?:---|[—–]-|___|\*\*\*)$/,
+  (state, match, start) => {
     const $start = state.doc.resolve(start);
     const container = $start.node(-1).type;
     if (
       $start.parent.type !== nodes.paragraph ||
-      $start.parent.content.size !== 2 ||
+      $start.parent.content.size !== match[0].length - 1 ||
       !(container === nodes.doc || container === nodes.blockquote)
     ) {
       return null;
